@@ -19,6 +19,28 @@
 // TinyLlama-1.1B-Chat-v0.4-q4f32_1-MLC-1k
 
 export const models = [
+    // Qwen 2.5 Tiny models (Highly Recommended)
+    {
+        id: "Qwen2.5-0.5B-Instruct-q4f16_1-MLC",
+        vramRequiredInMB: 380.0,
+        lowResourcesRequired: true,
+    },
+    {
+        id: "Qwen2.5-1.5B-Instruct-q4f16_1-MLC",
+        vramRequiredInMB: 1100.0,
+        lowResourcesRequired: true,
+    },
+    // Llama 3.2 lightweight models
+    {
+        id: "Llama-3.2-1B-Instruct-q4f16_1-MLC",
+        vramRequiredInMB: 680.0,
+        lowResourcesRequired: true,
+    },
+    {
+        id: "Llama-3.2-3B-Instruct-q4f16_1-MLC",
+        vramRequiredInMB: 1800.0,
+        lowResourcesRequired: false,
+    },
     // Llama-3
     {
         id: "Llama-3-8B-Instruct-q4f32_1-MLC-1k",
@@ -125,17 +147,20 @@ export const models = [
         id: "Hermes-2-Pro-Llama-3-8B-q4f16_1-MLC",
         vramRequiredInMB: 4976.13,
         lowResourcesRequired: false,
+        supportsToolCalling: true,
     },
     {
         id: "Hermes-2-Pro-Llama-3-8B-q4f32_1-MLC",
         vramRequiredInMB: 6051.27,
         lowResourcesRequired: false,
+        supportsToolCalling: true,
     },
     {
         id: "Hermes-2-Pro-Mistral-7B-q4f16_1-MLC",
         vramRequiredInMB: 4033.28,
         lowResourcesRequired: false,
         required_features: ["shader-f16"],
+        supportsToolCalling: true,
     },
     // Gemma-2B
     {

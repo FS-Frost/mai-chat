@@ -1,37 +1,119 @@
-@import "https://cdn.jsdelivr.net/npm/bulma@1.0.0/css/bulma.min.css";
+@import "tailwindcss";
+@plugin "daisyui";
 
-@import '@fontsource/fira-mono';
+@plugin "daisyui/theme" {
+	name: "light";
+	default: true;
+	prefersdark: false;
+	color-scheme: light;
+	--color-base-100: #fbfaff;
+	--color-base-200: #f2eefc;
+	--color-base-300: #e7defa;
+	--color-base-content: #1b1030;
+	--color-primary: #7c3aed;
+	--color-primary-content: #ffffff;
+	--color-secondary: #0072b1;
+	--color-secondary-content: #ffffff;
+	--color-accent: #5a00c6;
+	--color-accent-content: #ffffff;
+	--color-neutral: #e7defa;
+	--color-neutral-content: #1b1030;
+	--color-info: #0060ac;
+	--color-info-content: #ffffff;
+	--color-success: #16794f;
+	--color-success-content: #ffffff;
+	--color-warning: #7a5900;
+	--color-warning-content: #ffffff;
+	--color-error: #ba1a1a;
+	--color-error-content: #ffffff;
+	--radius-selector: 0.5rem;
+	--radius-field: 0.5rem;
+	--radius-box: 1rem;
+	--border: 1px;
+	--depth: 0;
+	--noise: 0;
+}
+
+@plugin "daisyui/theme" {
+	name: "dark";
+	default: false;
+	prefersdark: true;
+	color-scheme: dark;
+	--color-base-100: #0b1326;
+	--color-base-200: #131b2e;
+	--color-base-300: #171f33;
+	--color-base-content: #dae2fd;
+	--color-primary: #d2bbff;
+	--color-primary-content: #3f008e;
+	--color-secondary: #89ceff;
+	--color-secondary-content: #00344d;
+	--color-accent: #7c3aed;
+	--color-accent-content: #ede0ff;
+	--color-neutral: #2d3449;
+	--color-neutral-content: #dae2fd;
+	--color-info: #89ceff;
+	--color-info-content: #00344d;
+	--color-success: #34d399;
+	--color-success-content: #052e1f;
+	--color-warning: #fbbf24;
+	--color-warning-content: #451a03;
+	--color-error: #ffb4ab;
+	--color-error-content: #690005;
+	--radius-selector: 0.5rem;
+	--radius-field: 0.5rem;
+	--radius-box: 1rem;
+	--border: 1px;
+	--depth: 0;
+	--noise: 0;
+}
+
+@theme {
+	--color-outline: #958da1;
+	--color-outline-variant: #4a4455;
+	--color-surface-glass: rgba(30, 41, 59, 0.55);
+	--font-display: 'Geist Sans', 'Inter', sans-serif;
+	--font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+	--font-mono: 'JetBrains Mono', monospace;
+}
+
+@variant dark (&:is(.dark, .dark *));
+
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
+@import '@fontsource/geist-sans/600.css';
+@import '@fontsource/geist-sans/700.css';
+@import '@fontsource/jetbrains-mono/400.css';
+@import '@fontsource/jetbrains-mono/500.css';
 
 :root {
-	--font-body: Arial, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu,
+	--font-body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu,
 		Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
-	--font-mono: 'Fira Mono', monospace;
-	--color-bg-0: rgb(255, 255, 255);
-	--color-bg-1: hsl(0, 0%, 100%);
-	--color-bg-2: hsl(0, 0%, 100%);
-	--color-theme-1: #0033ff;
-	--color-theme-2: #4075a6;
-	--color-text: rgba(0, 0, 0, 0.7);
 	--column-width: 42rem;
 	--column-margin-top: 4rem;
 	font-family: var(--font-body);
-	color: var(--color-text);
+	--color-outline: #757682;
+	--color-outline-variant: #c5c5d3;
+}
+
+.dark {
+	--color-outline: #958da1;
+	--color-outline-variant: #4a4455;
 }
 
 body {
 	min-height: 100vh;
 	margin: 0;
-	background-attachment: fixed;
-	background-color: var(--color-bg-1);
-	background-size: 100vw 100vh;
-	background-image: radial-gradient(50% 50% at 50% 50%,
-			rgba(255, 255, 255, 0.75) 0%,
-			rgba(255, 255, 255, 0) 100%),
-		linear-gradient(180deg, var(--color-bg-0) 0%, var(--color-bg-1) 15%, var(--color-bg-2) 50%);
+	background-color: var(--color-base-100);
+	color: var(--color-base-content);
 }
 
 h1,
-h2,
+h2 {
+	font-family: var(--font-display);
+	font-weight: 700;
+}
+
 p {
 	font-weight: 400;
 }
@@ -41,7 +123,7 @@ p {
 }
 
 a {
-	color: var(--color-theme-1);
+	color: var(--color-primary);
 	text-decoration: none;
 }
 
@@ -56,17 +138,6 @@ h1 {
 
 h2 {
 	font-size: 1rem;
-}
-
-pre {
-	font-size: 16px;
-	font-family: var(--font-mono);
-	background-color: rgba(255, 255, 255, 0.45);
-	border-radius: 3px;
-	box-shadow: 2px 2px 6px rgb(255 255 255 / 25%);
-	padding: 0.5em;
-	overflow-x: auto;
-	color: var(--color-text);
 }
 
 .text-column {
@@ -109,3 +180,94 @@ button:focus:not(:focus-visible) {
 .clickable {
 	cursor: pointer;
 }
+
+.chat-bubble:before {
+	display: none;
+}
+
+.glass {
+	background: color-mix(in srgb, var(--color-base-100) 70%, transparent);
+	-webkit-backdrop-filter: blur(12px);
+	backdrop-filter: blur(12px);
+}
+
+.glass-card {
+	background: var(--color-base-100);
+	border: 1px solid var(--color-outline-variant);
+	transition: border-color 0.3s ease;
+}
+
+.glass-card:hover {
+	border-color: color-mix(in srgb, var(--color-primary) 30%, transparent);
+}
+
+/* Custom Markdown Content Styling inside Chat Bubbles */
+.markdown-content p {
+	margin-bottom: 0.75rem;
+}
+.markdown-content p:last-child {
+	margin-bottom: 0;
+}
+.markdown-content ul {
+	list-style-type: disc;
+	margin-left: 1.5rem;
+	margin-bottom: 0.75rem;
+}
+.markdown-content ol {
+	list-style-type: decimal;
+	margin-left: 1.5rem;
+	margin-bottom: 0.75rem;
+}
+.markdown-content li {
+	margin-bottom: 0.25rem;
+}
+.markdown-content code {
+	background-color: color-mix(in srgb, var(--color-base-content) 8%, transparent);
+	color: var(--color-primary);
+	padding: 0.125rem 0.25rem;
+	border-radius: var(--radius-field);
+	font-family: var(--font-mono);
+	font-size: 0.875em;
+	font-weight: 500;
+}
+.markdown-content pre {
+	background-color: var(--color-base-100);
+	border: 1px solid var(--color-outline-variant);
+	color: var(--color-base-content);
+	padding: 1rem;
+	border-radius: var(--radius-box);
+	overflow-x: auto;
+	margin-top: 0.5rem;
+	margin-bottom: 0.75rem;
+	font-family: var(--font-mono);
+	font-size: 0.85em;
+}
+.dark .tooltip {
+	--tt-bg: var(--color-neutral);
+}
+.dark .tooltip > .tooltip-content,
+.dark .tooltip[data-tip]::before {
+	color: var(--color-neutral-content);
+	border: 1px solid var(--color-outline-variant);
+}
+.markdown-content pre code {
+	background-color: transparent !important;
+	color: inherit !important;
+	padding: 0;
+	border-radius: 0;
+	font-size: inherit;
+	font-weight: inherit;
+}
+.markdown-content a {
+	text-decoration: underline;
+	color: inherit;
+	font-weight: 600;
+}
+.markdown-content h1, .markdown-content h2, .markdown-content h3 {
+	font-weight: bold;
+	margin-top: 1rem;
+	margin-bottom: 0.5rem;
+}
+.markdown-content h1 { font-size: 1.25rem; }
+.markdown-content h2 { font-size: 1.1rem; }
+.markdown-content h3 { font-size: 1rem; }

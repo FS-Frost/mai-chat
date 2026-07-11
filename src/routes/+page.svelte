@@ -2,15 +2,6 @@
     import Router from "./Router.svelte";
 </script>
 
-<section>
+<div class="w-full h-full flex flex-col">
     <Router />
-</section>
-
-<style>
-    section {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        flex: 0.6;
-    }
-</style>
+</div>

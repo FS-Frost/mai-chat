@@ -3,25 +3,16 @@
 </script>
 
 <div class="app">
-    <main>
-        <slot />
-    </main>
+    <slot />
 </div>
 
 <style>
     .app {
         display: flex;
         flex-direction: column;
-        min-height: 100vh;
-    }
-
-    main {
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-        padding: 2rem;
         width: 100%;
-        margin: 0 auto;
+        height: 100vh;
+        overflow: hidden;
         box-sizing: border-box;
     }
 </style>
