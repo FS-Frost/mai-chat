@@ -1,0 +1,1 @@
+import{K as e,S as t,ct as n,j as r,k as i,st as a}from"../chunks/Cq-I-V-D.js";import"../chunks/DXLwiZ0H.js";import"../chunks/DzVxUBNU.js";var o=n({prerender:()=>!0,ssr:()=>!1}),s=r(`<div class="app svelte-12qhfyh"><!></div>`);function c(n,r){var o=s();t(e(o),r,`default`,{},null),a(o),i(n,o)}export{c as component,o as universal};
