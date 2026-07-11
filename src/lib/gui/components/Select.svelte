@@ -1,4 +1,6 @@
 <script lang="ts">
+    import { tick } from "svelte";
+
     let {
         id = "",
         disabled = false,
@@ -7,6 +9,7 @@
         placeholder = "",
         onselect,
         class: className = "",
+        expandOnOpen = false,
     }: {
         id?: string;
         disabled?: boolean;
@@ -15,6 +18,7 @@
         placeholder?: string;
         onselect: (value: string) => void;
         class?: string;
+        expandOnOpen?: boolean;
     } = $props();
 
     let search = $state("");
@@ -50,14 +54,15 @@
         dropdownStyle = `top:${rect.bottom + 4}px; left:${rect.left}px; width:${rect.width}px`;
     }
 
-    function onFocus(): void {
+    async function onFocus(): Promise<void> {
         if (disabled) {
             return;
         }
 
         search = "";
-        updateDropdownPosition();
         open = true;
+        await tick();
+        updateDropdownPosition();
     }
 
     function onBlur(): void {
@@ -82,7 +87,10 @@
     }
 </script>
 
-<div class="relative {className}">
+<div
+    class="relative {className} {expandOnOpen && open ? 'flex items-center bg-base-100 rounded-field' : ''}"
+    style={expandOnOpen && open ? "position:absolute; inset:0; width:auto; z-index:30;" : ""}
+>
     <input
         bind:this={inputEl}
         {id}
