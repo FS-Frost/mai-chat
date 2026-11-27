@@ -4,7 +4,9 @@
     import { defaultModel } from "$lib/types/settings";
     import { SettingsState } from "$lib/state/settingsState.svelte";
     import { ChatSessionsState } from "$lib/state/chatSessionsState.svelte";
-    import { RagState } from "$lib/state/ragState.svelte";
+    import { KnowledgeStore } from "$lib/state/knowledgeStore.svelte";
+    import { ProjectsState } from "$lib/state/projectsState.svelte";
+    import KnowledgePanel from "$lib/gui/components/KnowledgePanel.svelte";
     import { AttachmentsState } from "$lib/state/attachmentsState.svelte";
     import { SpeechState } from "$lib/state/speechState.svelte";
     import { ConfirmModalState } from "$lib/state/confirmModalState.svelte";
@@ -21,11 +23,12 @@
 
     const settings = new SettingsState();
     const sessions = new ChatSessionsState();
-    const rag = new RagState();
+    const globalKnowledge = new KnowledgeStore("global");
+    const projects = new ProjectsState(sessions);
     const attachments = new AttachmentsState();
     const confirmModal = new ConfirmModalState();
     const speech = new SpeechState(confirmModal);
-    const engine = new ChatEngineState(sessions, settings, attachments, rag, speech);
+    const engine = new ChatEngineState(sessions, settings, attachments, globalKnowledge, projects, speech);
     const anime = new AnimeMascotState(settings, engine);
 
     let sidebarOpen: boolean = $state(false);
@@ -35,6 +38,36 @@
     function openSettings(tab: "appearance" | "model" | "audio" | "rag" = "appearance"): void {
         activeSettingsTab = tab;
         settingsVisible = true;
+    }
+
+    let knowledgeVisible: boolean = $state(false);
+
+    // Files that would go to the model for the open conversation (project + global if enabled).
+    const knowledgeCount = $derived(engine.mentionablePaths.length);
+
+    async function exportProject(projectId: string): Promise<void> {
+        try {
+            const { blob, fileName } = await projects.exportZip(projectId);
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = fileName;
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        } catch (error) {
+            console.error("Failed to export project", error);
+            await confirmModal.show(t("project.exportError", { msg: error instanceof Error ? error.message : String(error) }), "alert", t("common.error"));
+        }
+    }
+
+    async function importProject(file: File): Promise<void> {
+        try {
+            const project = await projects.importZip(file);
+            await confirmModal.show(t("project.imported", { name: project.name }), "alert", t("project.importedTitle"));
+        } catch (error) {
+            console.error("Failed to import project", error);
+            await confirmModal.show(t("project.importError", { msg: error instanceof Error ? error.message : String(error) }), "alert", t("common.error"));
+        }
     }
 
     async function clearChatHistory(): Promise<void> {
@@ -89,6 +122,8 @@
         }
         engine.preloadWebllm();
         sessions.loadSessionsAndHistory();
+        projects.load();
+        void globalKnowledge.load();
         return stopWatchingTheme;
     });
 </script>
@@ -100,13 +135,25 @@
 <div class="flex h-full w-full overflow-hidden bg-base-100 text-base-content transition-colors duration-150 relative">
     <AnimeMascot gif={anime.gif} onDismiss={() => anime.dismiss()} />
 
-    <Sidebar {sessions} {settings} {confirmModal} bind:open={sidebarOpen} onOpenSettings={() => openSettings()} />
+    <Sidebar
+        {sessions}
+        {settings}
+        {projects}
+        {confirmModal}
+        bind:open={sidebarOpen}
+        onOpenSettings={() => openSettings()}
+        onExport={exportProject}
+        onImport={importProject}
+    />
 
     <main class="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-base-100 relative">
         <ChatHeader
             {engine}
             {settings}
             {sidebarOpen}
+            {knowledgeCount}
+            projectName={projects.get(sessions.currentProjectId)?.name ?? ""}
+            onOpenKnowledge={() => (knowledgeVisible = true)}
             hasMessages={sessions.messages.length > 0}
             onToggleSidebar={() => (sidebarOpen = !sidebarOpen)}
             onOpenSettings={() => openSettings()}
@@ -171,7 +218,7 @@
 
         <ChatMessages {sessions} {settings} {speech} {engine} onChooseModel={() => openSettings("model")} />
 
-        <InputBar {engine} {attachments} {speech} {settings} {rag} hasMessages={sessions.messages.length > 0} />
+        <InputBar {engine} {attachments} {speech} {settings} hasMessages={sessions.messages.length > 0} />
     </main>
 
     <SettingsModal
@@ -179,10 +226,19 @@
         bind:activeTab={activeSettingsTab}
         {settings}
         {engine}
-        {rag}
+        knowledge={globalKnowledge}
         {speech}
         {confirmModal}
         {anime}
+    />
+
+    <KnowledgePanel
+        bind:visible={knowledgeVisible}
+        {projects}
+        {sessions}
+        {globalKnowledge}
+        onManageGlobal={() => openSettings("rag")}
+        onExport={exportProject}
     />
 
     <ConfirmModal state={confirmModal} />

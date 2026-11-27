@@ -84,13 +84,25 @@ function truncatedBlock(path: string, text: string, tokens: number): string {
     return fileBlock(path, `${text.slice(0, room)}\n${t("llm.truncated", { label: path })}`);
 }
 
-export function buildKnowledgeContext(files: KnowledgeFile[], query: string, budgetTokens: number): KnowledgeContext {
-    if (files.length === 0 || budgetTokens <= 0) {
+// A named set of files (the project's, the global ones). Earlier groups have priority.
+export interface KnowledgeGroup {
+    label: string;
+    files: KnowledgeFile[];
+}
+
+// Priority: @mentions (searched group by group) -> relevant files of the first group -> of the
+// next ones. Everything within the token budget.
+export function buildKnowledgeContext(groups: KnowledgeGroup[], query: string, budgetTokens: number): KnowledgeContext {
+    const nonEmpty = groups.filter((g) => g.files.length > 0);
+    if (nonEmpty.length === 0 || budgetTokens <= 0) {
         return { text: "", tokens: 0, includedPaths: [] };
     }
 
-    const paths = files.map((f) => f.path).sort();
-    let text = `${t("llm.ragTree")}\n${paths.map((p) => `- ${p}`).join("\n")}\n`;
+    const tree = nonEmpty.map((g) => {
+        const lines = g.files.map((f) => f.path).sort().map((p) => `- ${p}`).join("\n");
+        return nonEmpty.length > 1 ? `${g.label}:\n${lines}` : lines;
+    }).join("\n");
+    let text = `${t("llm.ragTree")}\n${tree}\n`;
     let used = estimateTokens(text);
     const included: string[] = [];
 
@@ -100,6 +112,7 @@ export function buildKnowledgeContext(files: KnowledgeFile[], query: string, bud
         return { text: cut, tokens: estimateTokens(cut), includedPaths: [] };
     }
 
+    const added = new Set<KnowledgeFile>();
     const tryAdd = (file: KnowledgeFile): boolean => {
         const block = fileBlock(file.path, file.text);
         const cost = estimateTokens(block);
@@ -107,6 +120,7 @@ export function buildKnowledgeContext(files: KnowledgeFile[], query: string, bud
             text += block;
             used += cost;
             included.push(file.path);
+            added.add(file);
             return true;
         }
         const partial = truncatedBlock(file.path, file.text, budgetTokens - used);
@@ -114,31 +128,42 @@ export function buildKnowledgeContext(files: KnowledgeFile[], query: string, bud
             text += partial;
             used += estimateTokens(partial);
             included.push(file.path);
+            added.add(file);
         }
         return false;
     };
+    const done = (): KnowledgeContext => ({ text, tokens: used, includedPaths: included });
 
-    // 1. Mentioned files, in full when they fit.
-    const mentioned = resolveMentions(extractMentions(query), paths);
-    for (const path of mentioned) {
-        const file = files.find((f) => f.path === path);
-        if (file && !tryAdd(file)) {
-            return { text, tokens: used, includedPaths: included };
+    // 1. Mentioned files, in full when they fit (first group wins on equal paths).
+    const mentions = extractMentions(query);
+    const pending = new Set(mentions);
+    for (const group of nonEmpty) {
+        const matches = resolveMentions([...pending], group.files.map((f) => f.path));
+        for (const path of matches) {
+            const file = group.files.find((f) => f.path === path);
+            if (!file) continue;
+            for (const m of pending) {
+                const lower = m.toLowerCase();
+                if (path.toLowerCase() === lower || path.toLowerCase().endsWith(`/${lower}`)) pending.delete(m);
+            }
+            if (!tryAdd(file)) return done();
         }
     }
 
-    // 2. Most relevant remaining files by keyword score.
+    // 2. Most relevant remaining files by keyword score, group by group.
     const terms = keywords(query);
     if (terms.length > 0) {
-        const ranked = files
-            .filter((f) => !included.includes(f.path))
-            .map((f) => ({ file: f, score: score(f, terms) }))
-            .filter((r) => r.score > 0)
-            .sort((a, b) => b.score - a.score);
-        for (const { file } of ranked) {
-            if (!tryAdd(file)) break;
+        for (const group of nonEmpty) {
+            const ranked = group.files
+                .filter((f) => !added.has(f))
+                .map((f) => ({ file: f, score: score(f, terms) }))
+                .filter((r) => r.score > 0)
+                .sort((a, b) => b.score - a.score);
+            for (const { file } of ranked) {
+                if (!tryAdd(file)) return done();
+            }
         }
     }
 
-    return { text, tokens: used, includedPaths: included };
+    return done();
 }

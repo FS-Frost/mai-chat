@@ -34,6 +34,8 @@ export interface ChatMessage {
 }
 
 export interface ChatSession {
+    // Project this conversation belongs to; absent = "No project".
+    projectId?: string;
     id: string;
     title: string;
     createdAt: number;

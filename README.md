@@ -7,11 +7,14 @@ https://fs-frost.github.io/mai-chat/
 AI-powered chat to run LLMs on the browser.
 
 - Runs **everything** (models, chat history, and settings) on your machine.
-- Multimodel: Qwen 2.5, Llama 3.2, Phi, Gemma, Mistral, and more.
+- Model catalog grouped by use: code (Qwen2.5-Coder), reasoning (Qwen3, Qwen3.5), general (Qwen2.5, Llama 3.x) and tools (Hermes 2 Pro), with live Markdown and syntax highlighting.
+- Projects: group chats with their own knowledge files (uploaded or a linked folder) and instructions; export and import them as ZIP.
+- Global knowledge shared by every chat, kept across reloads. Mention files with `@` to put them in the context.
+- Up to an 8k-token context window, with older messages trimmed automatically when a chat gets long.
 - English and Spanish interface, following the system language (switchable in Settings). The assistant replies in the active language.
 - Light and dark themes, following the system by default.
 - Manage downloaded models: see which models are stored in the browser and delete them to free disk space and GPU memory.
-- Local knowledge (RAG) from files and folders, file attachments, voice dictation and read-aloud.
+- File attachments, voice dictation and read-aloud.
 - Installable as [PWA](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps).
 
 <img src="static/img/preview.png" alt="Preview" />

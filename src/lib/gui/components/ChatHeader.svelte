@@ -9,6 +9,9 @@
         settings,
         hasMessages,
         sidebarOpen,
+        knowledgeCount,
+        projectName,
+        onOpenKnowledge,
         onToggleSidebar,
         onOpenSettings,
         onClearChat,
@@ -17,6 +20,9 @@
         settings: SettingsState;
         hasMessages: boolean;
         sidebarOpen: boolean;
+        knowledgeCount: number;
+        projectName: string;
+        onOpenKnowledge: () => void;
         onToggleSidebar: () => void;
         onOpenSettings: () => void;
         onClearChat: () => void;
@@ -55,9 +61,24 @@
             </span>
             <span class="sr-only">{engine.loadedModel ? "" : t("header.modelNotLoaded")}</span>
         </div>
+        {#if projectName}
+            <span class="hidden sm:flex items-center gap-1.5 text-sm text-base-content/80 truncate max-w-[30vw]">
+                <i class="fa-solid fa-folder text-xs text-outline" aria-hidden="true"></i>{projectName}
+            </span>
+        {/if}
     </div>
 
     <div class="flex items-center gap-0.5 shrink-0">
+        <button
+            type="button"
+            class="btn btn-sm btn-ghost gap-1.5 px-2 text-outline"
+            aria-label={t("knowledge.buttonLabel", { n: knowledgeCount })}
+            title={t("knowledge.buttonLabel", { n: knowledgeCount })}
+            onclick={onOpenKnowledge}
+        >
+            <i class="fa-solid fa-book text-sm" aria-hidden="true"></i>
+            <span class="text-xs font-semibold tabular-nums">{knowledgeCount}</span>
+        </button>
         <button
             type="button"
             class="btn btn-sm btn-square btn-ghost {settings.settings.autoPlayAudio ? 'text-primary' : 'text-outline'}"

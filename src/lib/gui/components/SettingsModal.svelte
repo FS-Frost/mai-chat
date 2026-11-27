@@ -1,7 +1,7 @@
 <script lang="ts">
     import type { SettingsState } from "$lib/state/settingsState.svelte";
     import type { ChatEngineState } from "$lib/state/chatEngineState.svelte";
-    import type { RagState } from "$lib/state/ragState.svelte";
+    import type { KnowledgeStore } from "$lib/state/knowledgeStore.svelte";
     import type { SpeechState } from "$lib/state/speechState.svelte";
     import type { ConfirmModalState } from "$lib/state/confirmModalState.svelte";
     import type { AnimeMascotState } from "$lib/state/animeMascotState.svelte";
@@ -19,7 +19,7 @@
         activeTab = $bindable("appearance"),
         settings,
         engine,
-        rag,
+        knowledge,
         speech,
         confirmModal,
         anime,
@@ -28,7 +28,7 @@
         activeTab: Tab;
         settings: SettingsState;
         engine: ChatEngineState;
-        rag: RagState;
+        knowledge: KnowledgeStore;
         speech: SpeechState;
         confirmModal: ConfirmModalState;
         anime: AnimeMascotState;
@@ -160,7 +160,7 @@
                     {:else if activeTab === "audio"}
                         <SettingsAudioTab {settings} {speech} />
                     {:else if activeTab === "rag"}
-                        <SettingsRagTab {rag} />
+                        <SettingsRagTab {knowledge} />
                     {/if}
                 </div>
             </div>

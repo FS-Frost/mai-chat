@@ -3,7 +3,6 @@
     import type { AttachmentsState } from "$lib/state/attachmentsState.svelte";
     import type { SpeechState } from "$lib/state/speechState.svelte";
     import type { SettingsState } from "$lib/state/settingsState.svelte";
-    import type { RagState } from "$lib/state/ragState.svelte";
     import { modelDisplayName } from "$lib/models";
     import { sizeToString } from "$lib/utils/format";
     import { t } from "$lib/i18n/index.svelte";
@@ -15,14 +14,12 @@
         attachments,
         speech,
         settings,
-        rag,
         hasMessages,
     }: {
         engine: ChatEngineState;
         attachments: AttachmentsState;
         speech: SpeechState;
         settings: SettingsState;
-        rag: RagState;
         hasMessages: boolean;
     } = $props();
 
@@ -78,8 +75,7 @@
     const mentionResults = $derived.by(() => {
         if (mentionQuery === null) return [];
         const query = mentionQuery.toLowerCase();
-        return rag.indexedFiles
-            .map((f) => f.relativePath)
+        return engine.mentionablePaths
             .filter((p) => p.toLowerCase().includes(query))
             .slice(0, maxMentionResults);
     });

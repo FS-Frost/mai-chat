@@ -3,7 +3,7 @@ import { tick } from "svelte";
 import { getTools, type ChatMessage } from "$lib/types/chat";
 import { InitProgress } from "$lib/types/settings";
 import { defaultModelKey, effectiveContextWindow, findModel, findModelById, modelDisplayName, resolveVariant, type ModelEntry } from "$lib/models";
-import { buildKnowledgeContext, type KnowledgeContext, type KnowledgeFile } from "$lib/context/knowledge";
+import { buildKnowledgeContext, type KnowledgeContext, type KnowledgeGroup } from "$lib/context/knowledge";
 import { fitHistory } from "$lib/context/history";
 import { stripThinking } from "$lib/context/thinking";
 import { estimateTokens, MESSAGE_OVERHEAD_TOKENS, REPLY_RESERVE_TOKENS } from "$lib/context/tokens";
@@ -11,7 +11,8 @@ import type { ChatSessionsState } from "./chatSessionsState.svelte";
 import type { SettingsState } from "./settingsState.svelte";
 import type { AttachmentsState } from "./attachmentsState.svelte";
 import { toApiContent } from "./attachmentsState.svelte";
-import type { RagState } from "./ragState.svelte";
+import type { KnowledgeStore } from "./knowledgeStore.svelte";
+import type { Project, ProjectsState } from "./projectsState.svelte";
 import type { SpeechState } from "./speechState.svelte";
 import { t } from "$lib/i18n/index.svelte";
 
@@ -95,7 +96,8 @@ export class ChatEngineState {
         private sessions: ChatSessionsState,
         private settingsState: SettingsState,
         private attachments: AttachmentsState,
-        private rag: RagState,
+        private globalKnowledge: KnowledgeStore,
+        private projects: ProjectsState,
         private speech: SpeechState,
     ) { }
 
@@ -252,7 +254,8 @@ export class ChatEngineState {
             // JSON round-trip: the messages may be Svelte state proxies (structuredClone rejects those).
             messages: JSON.parse(JSON.stringify(messages)),
         };
-        console.debug("[mai] context sent to the model", this.lastRequest);
+        // Snapshot: logging the $state field directly would show a Proxy in the console.
+        console.debug("[mai] context sent to the model", $state.snapshot(this.lastRequest));
     }
 
     handleSelectedModelUpdated(): void {
@@ -531,12 +534,13 @@ export class ChatEngineState {
     // Knowledge gets what's left after reserving up to 40% for history; history keeps the most
     // recent turns that fit (oldest dropped first).
     private buildRequest(
-        knowledgeFiles: KnowledgeFile[],
+        knowledgeGroups: KnowledgeGroup[],
         query: string,
         currentUser?: ChatMessage,
     ): { messages: WebLLMType.ChatCompletionMessageParam[]; knowledge: KnowledgeContext; dropped: number } {
         const window = this.loadedContext || this.activeContextWindow;
-        const systemPrompt = this.settingsState.effectiveSystemPrompt;
+        const systemPrompt = this.systemPromptForCurrentConversation;
+        const hasKnowledge = knowledgeGroups.some((g) => g.files.length > 0);
         const history = this.sessions.messages.filter((m) => !m.error).map((m) => this.toApiMessage(m));
         const current = currentUser ? this.toApiMessage(currentUser) : null;
 
@@ -546,10 +550,10 @@ export class ChatEngineState {
         const available = Math.max(0, window - REPLY_RESERVE_TOKENS - systemTokens - currentTokens);
 
         const header = `\n\n${t("llm.ragHeader")}\n`;
-        const knowledgeBudget = knowledgeFiles.length > 0
+        const knowledgeBudget = hasKnowledge
             ? available - Math.min(historyTokens, Math.floor(available * 0.4)) - estimateTokens(header)
             : 0;
-        const knowledge = buildKnowledgeContext(knowledgeFiles, query, knowledgeBudget);
+        const knowledge = buildKnowledgeContext(knowledgeGroups, query, knowledgeBudget);
         const system = knowledge.text ? `${systemPrompt}${header}${knowledge.text}` : systemPrompt;
         const knowledgeTokens = knowledge.text ? knowledge.tokens + estimateTokens(header) : 0;
 
@@ -574,34 +578,44 @@ export class ChatEngineState {
         return { messages, knowledge, dropped: fitted.dropped };
     }
 
-    // Reads the selected knowledge files (from picked files or a linked folder).
-    private async readKnowledgeFiles(): Promise<KnowledgeFile[]> {
-        const files: KnowledgeFile[] = [];
-        for (const file of this.rag.indexedFiles) {
-            if (!file.selected) continue;
-            try {
-                let text = "";
-                if (file.fileObj) {
-                    text = await file.fileObj.text();
-                } else if (file.handle) {
-                    text = await (await file.handle.getFile()).text();
-                }
-                files.push({ path: file.relativePath, text });
-            } catch (fileErr) {
-                console.error(`Error reading ${file.relativePath}`, fileErr);
-            }
-        }
-        return files;
+    // Project of the open conversation (undefined = "No project").
+    get currentProject(): Project | undefined {
+        return this.projects.get(this.sessions.currentProjectId);
+    }
+
+    // Knowledge stores that apply to the open conversation, in priority order.
+    get activeKnowledgeStores(): { label: string; store: KnowledgeStore }[] {
+        const project = this.currentProject;
+        const stores: { label: string; store: KnowledgeStore }[] = [];
+        if (project) stores.push({ label: t("llm.projectFiles", { name: project.name }), store: this.projects.knowledge(project.id) });
+        if (!project || project.useGlobalKnowledge) stores.push({ label: t("llm.globalFiles"), store: this.globalKnowledge });
+        return stores;
+    }
+
+    // Paths offered by the @mention autocomplete (project first, then global).
+    get mentionablePaths(): string[] {
+        return [...new Set(this.activeKnowledgeStores.flatMap(({ store }) => store.includedFiles.map((f) => f.path)))];
+    }
+
+    // Global/default prompt plus the project's own instructions.
+    get systemPromptForCurrentConversation(): string {
+        const base = this.settingsState.effectiveSystemPrompt;
+        const instructions = this.currentProject?.instructions.trim();
+        return instructions ? `${base}\n\n${t("llm.projectInstructions")}\n${instructions}` : base;
+    }
+
+    private async readKnowledgeGroups(): Promise<KnowledgeGroup[]> {
+        return Promise.all(this.activeKnowledgeStores.map(async ({ label, store }) => ({ label, files: await store.readAll() })));
     }
 
     // Rough usage for the input counter (knowledge relevance is only known at send time,
-    // so this counts the tree and @mentioned files).
+    // so this counts the file tree).
     estimateUsage(prompt: string): { used: number; window: number; trimmed: boolean } {
         const window = this.loadedContext || this.activeContextWindow;
-        const system = estimateTokens(this.settingsState.effectiveSystemPrompt) + MESSAGE_OVERHEAD_TOKENS;
+        const system = estimateTokens(this.systemPromptForCurrentConversation) + MESSAGE_OVERHEAD_TOKENS;
         const current = estimateTokens(prompt + this.attachments.pendingAttachments.map((a) => a.text).join("")) + MESSAGE_OVERHEAD_TOKENS;
-        const selected = this.rag.indexedFiles.filter((f) => f.selected);
-        const tree = selected.length > 0 ? estimateTokens(selected.map((f) => `- ${f.relativePath}\n`).join("")) + 40 : 0;
+        const paths = this.mentionablePaths;
+        const tree = paths.length > 0 ? estimateTokens(paths.map((p) => `- ${p}\n`).join("")) + 40 : 0;
         const history = this.sessions.messages
             .filter((m) => !m.error)
             .reduce((sum, m) => sum + ChatEngineState.apiTokens(this.toApiMessage(m)), 0);
@@ -646,7 +660,7 @@ export class ChatEngineState {
 
         try {
             const settings = this.settingsState.settings;
-            const knowledgeFiles = await this.readKnowledgeFiles();
+            const knowledgeGroups = await this.readKnowledgeGroups();
             const attachmentsForMessage = this.attachments.take();
 
             const userMessage: ChatMessage = {
@@ -655,7 +669,7 @@ export class ChatEngineState {
                 attachments: attachmentsForMessage.length > 0 ? attachmentsForMessage : undefined,
             };
 
-            const { messages: messagesToProcess, knowledge, dropped } = this.buildRequest(knowledgeFiles, this.promt, userMessage);
+            const { messages: messagesToProcess, knowledge, dropped } = this.buildRequest(knowledgeGroups, this.promt, userMessage);
             if (knowledge.text) {
                 userMessage.ragContext = { files: knowledge.includedPaths, text: knowledge.text };
             }
@@ -726,7 +740,7 @@ export class ChatEngineState {
             const settings = this.settingsState.settings;
             // Same knowledge selection as the user turn that triggered the tool call.
             const lastUser = [...this.sessions.messages].reverse().find((m) => m.role === "user");
-            const { messages: messagesToProcess } = this.buildRequest(await this.readKnowledgeFiles(), lastUser?.content ?? "");
+            const { messages: messagesToProcess } = this.buildRequest(await this.readKnowledgeGroups(), lastUser?.content ?? "");
 
             this.sessions.messages = [
                 ...this.sessions.messages,
