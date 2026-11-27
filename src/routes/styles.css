@@ -1,5 +1,8 @@
 @import "tailwindcss";
-@plugin "daisyui";
+/* Built-in themes off: daisyUI's own "light" uses a more specific selector and would override the custom one below. */
+@plugin "daisyui" {
+	themes: false;
+}
 
 @plugin "daisyui/theme" {
 	name: "light";
@@ -92,7 +95,8 @@
 	--column-width: 42rem;
 	--column-margin-top: 4rem;
 	font-family: var(--font-body);
-	--color-outline: #757682;
+	/* #5f6070 keeps outline text at WCAG AA (>= 4.5:1) on the light base colors */
+	--color-outline: #5f6070;
 	--color-outline-variant: #c5c5d3;
 }
 
@@ -101,67 +105,132 @@
 	--color-outline-variant: #4a4455;
 }
 
-body {
-	min-height: 100vh;
-	margin: 0;
-	background-color: var(--color-base-100);
+/* Element defaults live in the base layer so Tailwind/daisyUI utilities (text-sm, btn...) win over them. */
+@layer base {
+	body {
+		min-height: 100vh;
+		margin: 0;
+		background-color: var(--color-base-100);
+		color: var(--color-base-content);
+	}
+
+	h1,
+	h2 {
+		font-family: var(--font-display);
+		font-weight: 700;
+	}
+
+	p {
+		font-weight: 400;
+		line-height: 1.5;
+	}
+
+	a {
+		color: var(--color-primary);
+		text-decoration: none;
+	}
+
+	a:hover {
+		text-decoration: underline;
+	}
+
+	input,
+	button {
+		font-family: inherit;
+	}
+
+	button:focus:not(:focus-visible) {
+		outline: none;
+	}
+}
+
+/* The accent is user-chosen and overrides both themes, so accent-colored TEXT is shifted toward
+   the readable end (darker on light, lighter on dark) to keep WCAG AA contrast for any accent. */
+.text-primary {
+	color: color-mix(in srgb, var(--color-primary) 80%, black);
+}
+.dark .text-primary {
+	color: color-mix(in srgb, var(--color-primary) 55%, white);
+}
+
+/* Visible keyboard focus everywhere */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+	outline: 2px solid var(--color-primary);
+	outline-offset: 2px;
+}
+
+/* Settings rows: shared label/description layout */
+.settings-section-title {
+	font-size: 0.75rem;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	color: var(--color-outline);
+}
+.settings-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem;
+	padding: 0.75rem 1rem;
+}
+.settings-row-text {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	gap: 0.125rem;
+}
+.settings-row-label {
+	font-size: 0.875rem;
+	font-weight: 500;
 	color: var(--color-base-content);
 }
-
-h1,
-h2 {
-	font-family: var(--font-display);
-	font-weight: 700;
+.settings-row-desc {
+	font-size: 0.75rem;
+	color: var(--color-outline);
 }
 
-p {
-	font-weight: 400;
+/* Actions revealed on hover; always visible (dimmed) on touch screens, which have no hover */
+.hover-reveal {
+	opacity: 0;
+	transition: opacity 150ms ease;
+}
+.group:hover .hover-reveal,
+.hover-reveal:focus-visible {
+	opacity: 1;
+}
+@media (hover: none) {
+	.hover-reveal {
+		opacity: 0.7;
+	}
 }
 
-p {
-	line-height: 1.5;
-}
-
-a {
-	color: var(--color-primary);
-	text-decoration: none;
-}
-
-a:hover {
-	text-decoration: underline;
-}
-
-h1 {
-	font-size: 2rem;
-	text-align: center;
-}
-
-h2 {
-	font-size: 1rem;
-}
-
-.text-column {
-	display: flex;
-	max-width: 48rem;
-	flex: 0.6;
-	flex-direction: column;
+/* Small icon buttons in message headers */
+.msg-action {
+	display: inline-flex;
+	align-items: center;
 	justify-content: center;
-	margin: 0 auto;
+	width: 1.75rem;
+	height: 1.75rem;
+	border-radius: var(--radius-field);
+	font-size: 0.75rem;
+	color: var(--color-outline);
+	cursor: pointer;
+	transition: color 150ms ease, background-color 150ms ease;
+}
+.msg-action:hover {
+	color: var(--color-primary);
+	background-color: color-mix(in srgb, var(--color-base-content) 6%, transparent);
 }
 
-input,
-button {
-	font-size: inherit;
-	font-family: inherit;
-}
-
-button:focus:not(:focus-visible) {
-	outline: none;
-}
-
-@media (min-width: 720px) {
-	h1 {
-		font-size: 2.4rem;
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+		scroll-behavior: auto !important;
 	}
 }
 

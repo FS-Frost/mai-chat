@@ -10,6 +10,7 @@
     import { ConfirmModalState } from "$lib/state/confirmModalState.svelte";
     import { ChatEngineState } from "$lib/state/chatEngineState.svelte";
     import { AnimeMascotState } from "$lib/state/animeMascotState.svelte";
+    import { t } from "$lib/i18n/index.svelte";
     import AnimeMascot from "$lib/gui/components/AnimeMascot.svelte";
     import ConfirmModal from "$lib/gui/components/ConfirmModal.svelte";
     import Sidebar from "$lib/gui/components/Sidebar.svelte";
@@ -31,22 +32,13 @@
     let settingsVisible: boolean = $state(false);
     let activeSettingsTab: "appearance" | "model" | "audio" | "rag" = $state("appearance");
 
-    function openSettings(): void {
+    function openSettings(tab: "appearance" | "model" | "audio" | "rag" = "appearance"): void {
+        activeSettingsTab = tab;
         settingsVisible = true;
-    }
-
-    function openSettingsFromHeader(): void {
-        settingsVisible = true;
-        activeSettingsTab = "appearance";
     }
 
     async function clearChatHistory(): Promise<void> {
-        const confirmed = await confirmModal.show(
-            "¿Deseas vaciar el historial de esta conversación?",
-            "confirm",
-            "Vaciar historial"
-        );
-
+        const confirmed = await confirmModal.show(t("header.clearChatConfirm"), "confirm", t("header.clearChat"));
         if (!confirmed) {
             return;
         }
@@ -66,78 +58,118 @@
         }
     });
 
-    onMount(async () => {
-        if (browser) {
-            await engine.preloadWebllm();
-            settings.initDarkMode();
-            sidebarOpen = window.innerWidth >= 768; // Open on desktop initially
-            settings.settings.selectedModel = defaultModel;
-            settings.load();
-            speech.loadVoices(settings.settings);
-            if (typeof window.speechSynthesis !== "undefined") {
-                window.speechSynthesis.onvoiceschanged = () => speech.loadVoices(settings.settings);
-            }
+    // Theme and language react live to the selectors and to OS changes ("system").
+    $effect(() => {
+        settings.applyTheme();
+    });
+
+    $effect(() => {
+        settings.applyLanguage();
+    });
+
+    // The download card depends on the selected model being in the browser cache.
+    $effect(() => {
+        if (browser && settings.settings.selectedModel) {
+            engine.refreshCachedModels();
         }
+    });
+
+    onMount(() => {
+        const stopWatchingTheme = settings.watchSystemTheme();
+        settings.settings.selectedModel = defaultModel;
+        settings.load();
+        settings.applyLanguage();
+        engine.detectWebgpu();
+        sidebarOpen = window.innerWidth >= 768; // Open on desktop initially
+        speech.loadVoices(settings.settings);
+        if (typeof window.speechSynthesis !== "undefined") {
+            window.speechSynthesis.onvoiceschanged = () => speech.loadVoices(settings.settings);
+        }
+        engine.preloadWebllm();
         sessions.loadSessionsAndHistory();
+        return stopWatchingTheme;
     });
 </script>
 
 <svelte:head>
-    <title>MAI Chat</title>
+    <title>{t("app.name")}</title>
 </svelte:head>
 
 <div class="flex h-full w-full overflow-hidden bg-base-100 text-base-content transition-colors duration-150 relative">
     <AnimeMascot gif={anime.gif} onDismiss={() => anime.dismiss()} />
 
-    <Sidebar {sessions} {settings} {confirmModal} bind:open={sidebarOpen} onOpenSettings={openSettings} />
+    <Sidebar {sessions} {settings} {confirmModal} bind:open={sidebarOpen} onOpenSettings={() => openSettings()} />
 
-    <!-- Main Chat Area -->
-    <main class="flex-1 flex flex-col h-full overflow-hidden bg-base-100 relative">
+    <main class="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-base-100 relative">
         <ChatHeader
             {engine}
             {settings}
+            {sidebarOpen}
             hasMessages={sessions.messages.length > 0}
-            onToggleSidebar={() => sidebarOpen = !sidebarOpen}
-            onOpenSettings={openSettingsFromHeader}
+            onToggleSidebar={() => (sidebarOpen = !sidebarOpen)}
+            onOpenSettings={() => openSettings()}
             onClearChat={clearChatHistory}
         />
 
-        <!-- Progress Banner -->
         {#if engine.infoMessage.length > 0}
-            <div class="px-4 py-2 shrink-0 select-none animate-fade-in">
-                <div class="alert alert-info text-xs flex flex-col gap-2 rounded-xl shadow-sm p-3">
-                    <div class="flex items-center justify-between w-full">
-                        <div class="flex items-center gap-2 min-w-0">
-                            <i class="fa-solid fa-cloud-arrow-down text-sm shrink-0 {engine.downloadProgress > 0 && engine.downloadProgress < 100 ? 'animate-bounce' : ''}"></i>
-                            <span class="truncate block text-[11px] font-medium">{engine.infoMessage}</span>
+            <div class="px-3 md:px-4 pt-2 shrink-0 animate-fade-in" role="status" aria-live="polite">
+                <div class="max-w-3xl mx-auto rounded-xl border border-info/40 bg-info/10 p-3 space-y-2">
+                    <div class="flex items-center justify-between gap-3">
+                        <div class="flex items-center gap-2 min-w-0 text-sm text-base-content">
+                            <i class="fa-solid fa-cloud-arrow-down text-info shrink-0" aria-hidden="true"></i>
+                            <span class="truncate">{engine.infoMessage}</span>
                         </div>
                         {#if engine.downloadProgress > 0}
-                            <span class="text-[10px] font-bold shrink-0">{engine.downloadProgress}%</span>
+                            <span class="text-sm font-semibold tabular-nums shrink-0">{engine.downloadProgress}%</span>
+                        {:else if !engine.loadingModel}
+                            <button
+                                type="button"
+                                class="btn btn-ghost btn-xs btn-square text-outline shrink-0"
+                                aria-label={t("banner.dismiss")}
+                                title={t("banner.dismiss")}
+                                onclick={() => (engine.infoMessage = "")}
+                            >
+                                <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                            </button>
                         {/if}
                     </div>
 
-                    {#if engine.downloadProgress > 0}
-                        <progress class="progress progress-primary w-full shrink-0" value={engine.downloadProgress} max="100"></progress>
+                    {#if engine.loadingModel}
+                        <progress
+                            class="progress progress-primary w-full"
+                            value={engine.downloadProgress > 0 ? engine.downloadProgress : undefined}
+                            max="100"
+                            aria-label={engine.infoMessage}
+                        ></progress>
                     {/if}
                 </div>
             </div>
         {/if}
 
         {#if engine.errorMessage.length > 0}
-            <div class="px-4 py-2 shrink-0 animate-fade-in">
-                <div class="alert alert-error text-xs flex items-start gap-3 rounded-xl shadow-sm p-3">
-                    <i class="fa-solid fa-triangle-exclamation text-sm shrink-0 mt-0.5"></i>
-                    <div>
-                        <span class="font-bold block">Error</span>
-                        <span class="block opacity-90 text-[11px]">{engine.errorMessage}</span>
+            <div class="px-3 md:px-4 pt-2 shrink-0 animate-fade-in">
+                <div class="max-w-3xl mx-auto rounded-xl border border-error/50 bg-error/10 p-3 flex items-start gap-3" role="alert">
+                    <i class="fa-solid fa-triangle-exclamation text-error mt-0.5 shrink-0" aria-hidden="true"></i>
+                    <div class="flex-1 min-w-0 text-sm">
+                        <span class="font-semibold block text-error">{t("common.error")}</span>
+                        <span class="block text-base-content/90 break-words">{engine.errorMessage}</span>
                     </div>
+                    <button
+                        type="button"
+                        class="btn btn-ghost btn-xs btn-square text-outline shrink-0"
+                        aria-label={t("banner.dismiss")}
+                        title={t("banner.dismiss")}
+                        onclick={() => (engine.errorMessage = "")}
+                    >
+                        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                    </button>
                 </div>
             </div>
         {/if}
 
-        <ChatMessages {sessions} {settings} {speech} {engine} />
+        <ChatMessages {sessions} {settings} {speech} {engine} onChooseModel={() => openSettings("model")} />
 
-        <InputBar {engine} {attachments} {speech} />
+        <InputBar {engine} {attachments} {speech} {settings} hasMessages={sessions.messages.length > 0} />
     </main>
 
     <SettingsModal

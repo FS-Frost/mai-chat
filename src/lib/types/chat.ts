@@ -1,6 +1,10 @@
+import { t } from "$lib/i18n/index.svelte";
+
 export interface ChatMessage {
     role: "user" | "assistant" | "system" | "tool";
     content: string;
+    // Generation error shown as an error bubble; never sent to the model as context.
+    error?: boolean;
     tool_call_id?: string;
     name?: string;
     tool_calls?: any[];
@@ -34,74 +38,53 @@ export interface ChatSession {
     messages: ChatMessage[];
 }
 
-export const tools = [
-    {
-        type: "function",
-        function: {
-            name: "ask_user_checklist",
-            description: "Muestra al usuario una pregunta con múltiples opciones de selección (checklist) donde el usuario puede marcar varias respuestas.",
-            parameters: {
-                type: "object",
-                properties: {
-                    question: {
-                        type: "string",
-                        description: "La pregunta o indicación que se le presentará al usuario."
+// Tool definitions sent to the model; descriptions follow the active language.
+export function getTools() {
+    return [
+        {
+            type: "function",
+            function: {
+                name: "ask_user_checklist",
+                description: t("llm.tool.checklist"),
+                parameters: {
+                    type: "object",
+                    properties: {
+                        question: { type: "string", description: t("llm.tool.question") },
+                        options: { type: "array", items: { type: "string" }, description: t("llm.tool.checklistOptions") },
                     },
-                    options: {
-                        type: "array",
-                        items: {
-                            type: "string"
-                        },
-                        description: "Lista de opciones que el usuario podrá seleccionar."
-                    }
+                    required: ["question", "options"],
                 },
-                required: ["question", "options"]
-            }
-        }
-    },
-    {
-        type: "function",
-        function: {
-            name: "ask_user_radio",
-            description: "Muestra al usuario una pregunta con opciones de selección única (radio buttons) donde el usuario debe elegir exactamente una opción.",
-            parameters: {
-                type: "object",
-                properties: {
-                    question: {
-                        type: "string",
-                        description: "La pregunta o indicación que se le presentará al usuario."
+            },
+        },
+        {
+            type: "function",
+            function: {
+                name: "ask_user_radio",
+                description: t("llm.tool.radio"),
+                parameters: {
+                    type: "object",
+                    properties: {
+                        question: { type: "string", description: t("llm.tool.question") },
+                        options: { type: "array", items: { type: "string" }, description: t("llm.tool.radioOptions") },
                     },
-                    options: {
-                        type: "array",
-                        items: {
-                            type: "string"
-                        },
-                        description: "Lista de opciones disponibles para selección única."
-                    }
+                    required: ["question", "options"],
                 },
-                required: ["question", "options"]
-            }
-        }
-    },
-    {
-        type: "function",
-        function: {
-            name: "ask_user_text",
-            description: "Muestra al usuario un campo de texto abierto para que responda a una pregunta con sus propias palabras.",
-            parameters: {
-                type: "object",
-                properties: {
-                    question: {
-                        type: "string",
-                        description: "La pregunta o indicación que se le presentará al usuario."
+            },
+        },
+        {
+            type: "function",
+            function: {
+                name: "ask_user_text",
+                description: t("llm.tool.text"),
+                parameters: {
+                    type: "object",
+                    properties: {
+                        question: { type: "string", description: t("llm.tool.question") },
+                        placeholder: { type: "string", description: t("llm.tool.placeholder") },
                     },
-                    placeholder: {
-                        type: "string",
-                        description: "Sugerencia o texto de ejemplo para mostrar en el campo de entrada (opcional)."
-                    }
+                    required: ["question"],
                 },
-                required: ["question"]
-            }
-        }
-    }
-];
+            },
+        },
+    ];
+}

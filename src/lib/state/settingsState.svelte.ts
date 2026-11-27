@@ -1,21 +1,41 @@
 import { browser } from "$app/environment";
-import { Settings, defaultSettings } from "$lib/types/settings";
+import { Settings, defaultSettings, legacyDefaultSystemMessageContent, type ThemePreference } from "$lib/types/settings";
 import { getContrastTextColor } from "$lib/utils/format";
+import { applyLanguagePreference, t } from "$lib/i18n/index.svelte";
 
 const keySettings: string = "maichat.settings";
-const keyDarkMode: string = "maichat.darkMode";
+// Pre-theme-selector boolean; dropped in favor of Settings.theme (users start on "system").
+const legacyKeyDarkMode: string = "maichat.darkMode";
+
+const themeCycle: ThemePreference[] = ["system", "light", "dark"];
 
 export class SettingsState {
     settings: Settings = $state(structuredClone(defaultSettings));
-    isDarkMode: boolean = $state(false);
+    systemPrefersDark: boolean = $state(false);
+
+    resolvedTheme: "light" | "dark" = $derived(
+        this.settings.theme === "system"
+            ? (this.systemPrefersDark ? "dark" : "light")
+            : this.settings.theme,
+    );
+
+    // Empty prompt = default prompt of the active language.
+    get effectiveSystemPrompt(): string {
+        return this.settings.systemMessageContent.trim() || t("prompt.default");
+    }
 
     load(): void {
         try {
+            localStorage.removeItem(legacyKeyDarkMode);
             const rawSettings = localStorage.getItem(keySettings) ?? "{}";
             const maybeSettings = JSON.parse(rawSettings);
             const parseResult = Settings.safeParse(maybeSettings);
             if (parseResult.success) {
-                this.settings = parseResult.data;
+                const loaded = parseResult.data;
+                if (loaded.systemMessageContent === legacyDefaultSystemMessageContent) {
+                    loaded.systemMessageContent = "";
+                }
+                this.settings = loaded;
                 console.log("settings loaded", this.settings);
                 return;
             }
@@ -48,44 +68,33 @@ export class SettingsState {
         this.save();
     }
 
-    cycleFontSize(): void {
-        if (this.settings.fontSize === "small") {
-            this.settings.fontSize = "medium";
-        } else if (this.settings.fontSize === "medium") {
-            this.settings.fontSize = "large";
-        } else {
-            this.settings.fontSize = "small";
+    // Tracks the OS color scheme live so "system" follows it without a reload.
+    watchSystemTheme(): () => void {
+        const media = window.matchMedia("(prefers-color-scheme: dark)");
+        this.systemPrefersDark = media.matches;
+        const onChange = (e: MediaQueryListEvent) => (this.systemPrefersDark = e.matches);
+        media.addEventListener("change", onChange);
+        return () => media.removeEventListener("change", onChange);
+    }
+
+    // Keep in sync with the inline pre-paint script in src/app.html.
+    applyTheme(): void {
+        if (!browser) {
+            return;
         }
+
+        const root = document.documentElement;
+        root.setAttribute("data-theme", this.resolvedTheme);
+        root.classList.toggle("dark", this.resolvedTheme === "dark");
+    }
+
+    applyLanguage(): void {
+        applyLanguagePreference(this.settings.language);
+    }
+
+    cycleTheme(): void {
+        const next = themeCycle[(themeCycle.indexOf(this.settings.theme) + 1) % themeCycle.length];
+        this.settings.theme = next;
         this.save();
-    }
-
-    initDarkMode(): void {
-        if (!browser) {
-            return;
-        }
-
-        this.isDarkMode = localStorage.getItem(keyDarkMode) === "true";
-        this.applyDarkMode();
-    }
-
-    applyDarkMode(): void {
-        if (!browser) {
-            return;
-        }
-
-        if (this.isDarkMode) {
-            document.documentElement.classList.add("dark");
-            document.documentElement.setAttribute("data-theme", "dark");
-            localStorage.setItem(keyDarkMode, "true");
-        } else {
-            document.documentElement.classList.remove("dark");
-            document.documentElement.setAttribute("data-theme", "light");
-            localStorage.setItem(keyDarkMode, "false");
-        }
-    }
-
-    toggleDarkMode(): void {
-        this.isDarkMode = !this.isDarkMode;
-        this.applyDarkMode();
     }
 }

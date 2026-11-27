@@ -18,13 +18,23 @@ export const defaultModel: string = "Qwen2.5-0.5B-Instruct-q4f16_1-MLC";
 
 export const defaultAccentColor: string = "#3a67ee";
 
-export const defaultSystemMessageContent: string =
+// Pre-i18n default prompt. Saved settings holding exactly this text are migrated to ""
+// (= "use the default prompt of the active language").
+export const legacyDefaultSystemMessageContent: string =
     "Eres Mai, una asistente de inteligencia artificial amigable, creativa y servicial. Estás aquí para ayudar al usuario con cualquier pregunta o tarea, garantizando su privacidad al ejecutarte 100% de forma local.";
+
+export const ThemePreference = z.enum(["system", "light", "dark"]);
+export type ThemePreference = z.infer<typeof ThemePreference>;
+
+export const LanguagePreference = z.enum(["system", "en", "es"]);
 
 export const Settings = z.object({
     lowResources: z.boolean().default(true),
     selectedModel: z.string().default(defaultModel),
-    systemMessageContent: z.string().default(defaultSystemMessageContent),
+    // "" means: use the default prompt of the active language (see effectiveSystemPrompt).
+    systemMessageContent: z.string().default(""),
+    theme: ThemePreference.default("system"),
+    language: LanguagePreference.default("system"),
     streamResponses: z.boolean().default(true),
     animationsEnabled: z.boolean().default(true),
     animeModeEnabled: z.boolean().default(false),
@@ -42,7 +52,9 @@ export type Settings = z.infer<typeof Settings>;
 
 export const defaultSettings: Settings = {
     selectedModel: defaultModel,
-    systemMessageContent: defaultSystemMessageContent,
+    systemMessageContent: "",
+    theme: "system",
+    language: "system",
     lowResources: true,
     animationsEnabled: true,
     animeModeEnabled: false,

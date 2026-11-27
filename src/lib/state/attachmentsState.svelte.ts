@@ -1,5 +1,6 @@
 import type { ChatMessage } from "$lib/types/chat";
 import { capText } from "$lib/utils/format";
+import { t } from "$lib/i18n/index.svelte";
 
 export interface PendingAttachment {
     name: string;
@@ -38,12 +39,12 @@ export class AttachmentsState {
 
 export function buildAttachmentsBlock(attachments?: PendingAttachment[]): string {
     if (!attachments || attachments.length === 0) return "";
-    return attachments.map(a => `\n--- ARCHIVO ADJUNTO: ${a.name} ---\n${a.text}\n`).join("");
+    return attachments.map(a => `\n${t("llm.attachmentFile", { name: a.name })}\n${a.text}\n`).join("");
 }
 
 export function toApiContent(m: ChatMessage): string {
     const attachmentsBlock = buildAttachmentsBlock(m.attachments);
     return attachmentsBlock
-        ? `${m.content}\n\n[ARCHIVOS ADJUNTOS POR EL USUARIO]\n${attachmentsBlock}`
+        ? `${m.content}\n\n${t("llm.attachmentsHeader")}\n${attachmentsBlock}`
         : m.content;
 }

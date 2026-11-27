@@ -1,18 +1,38 @@
 import type * as WebLLMType from "@mlc-ai/web-llm";
 import { marked } from "marked";
 import { tick } from "svelte";
-import { tools, type ChatMessage } from "$lib/types/chat";
+import { getTools, type ChatMessage } from "$lib/types/chat";
 import { InitProgress, modelSupportsTools } from "$lib/types/settings";
 import { capText } from "$lib/utils/format";
+import { models } from "$lib/models";
 import type { ChatSessionsState } from "./chatSessionsState.svelte";
 import type { SettingsState } from "./settingsState.svelte";
 import type { AttachmentsState } from "./attachmentsState.svelte";
 import { toApiContent } from "./attachmentsState.svelte";
 import type { RagState } from "./ragState.svelte";
 import type { SpeechState } from "./speechState.svelte";
+import { t } from "$lib/i18n/index.svelte";
 
 export class ChatEngineState {
     loadedModel: string = $state("");
+    cachedModels: string[] = $state([]);
+    // False until the first refreshCachedModels() finishes, so the UI doesn't flash the download card.
+    cacheChecked: boolean = $state(false);
+    deletingModel: string = $state("");
+    // null = not checked yet.
+    webgpuSupported: boolean | null = $state(null);
+
+    // The selected model can be used without a download (already in memory or in the browser cache).
+    get selectedModelReady(): boolean {
+        const selected = this.settingsState.settings.selectedModel;
+        return this.loadedModel === selected || this.cachedModels.includes(selected);
+    }
+
+    // Sending is impossible: no WebGPU, or the selected model still has to be downloaded.
+    get inputBlocked(): boolean {
+        return this.webgpuSupported === false
+            || (this.cacheChecked && !this.selectedModelReady && !this.loadingModel);
+    }
     downloadProgress: number = $state(0);
     loadingModel: boolean = $state(false);
     infoMessage: string = $state("");
@@ -30,6 +50,7 @@ export class ChatEngineState {
     inputPromptEl: HTMLTextAreaElement | null = null;
 
     private webllm: typeof WebLLMType | undefined;
+    private thinkingTicker: ReturnType<typeof setInterval> | undefined;
     private engine: WebLLMType.MLCEngine | undefined;
 
     constructor(
@@ -64,38 +85,96 @@ export class ChatEngineState {
         const contextMatch = rawMessage.match(/prompt tokens: (\d+); context window size: (\d+)/);
         if (contextMatch) {
             const [, numPromptTokens, contextWindowSize] = contextMatch;
-            return `El mensaje es demasiado grande para el modelo actual (contexto de ${contextWindowSize} tokens, se necesitan ${numPromptTokens}). Prueba: quitar el adjunto o el contexto de conocimiento, acortar el mensaje, o elegir un modelo con más contexto en Configuración.`;
+            return t("engine.contextTooLarge", { ctx: contextWindowSize, needed: numPromptTokens });
         }
 
         if (this.isDeviceLostError(rawMessage)) {
             this.loadedModel = "";
-            return "Se perdió la conexión con la GPU (memoria insuficiente o el navegador reinició el dispositivo). El modelo se volverá a cargar automáticamente en tu próximo mensaje; si vuelve a pasar, prueba con un modelo más liviano en Configuración.";
+            return t("engine.deviceLost");
         }
 
-        return `Error al procesar la solicitud: ${rawMessage}`;
+        return t("engine.processError", { msg: rawMessage });
     }
 
-    private appendErrorAsAssistantMessage(msg: string): void {
+    // Error messages are flagged so they render as error bubbles and are never sent to the model.
+    private appendErrorMessage(msg: string): void {
         const messages = this.sessions.messages;
         const lastMessage = messages[messages.length - 1];
         if (lastMessage && lastMessage.role === "assistant" && lastMessage.content === "") {
             messages[messages.length - 1].content = msg;
+            messages[messages.length - 1].error = true;
         } else {
             this.sessions.messages = [
                 ...messages,
                 {
                     role: "assistant",
                     content: msg,
+                    error: true,
                 },
             ];
         }
+        this.sessions.persistMessages();
+    }
+
+    // Retry the request that produced the error bubble at errorIndex (must be the last message).
+    async retryFromError(errorIndex: number): Promise<void> {
+        const messages = this.sessions.messages;
+        if (this.thinking || errorIndex !== messages.length - 1 || !messages[errorIndex]?.error) {
+            return;
+        }
+
+        const previous = messages[errorIndex - 1];
+        if (previous?.role === "tool") {
+            this.sessions.messages = messages.slice(0, errorIndex);
+            await this.continueGenerationAfterTool();
+            return;
+        }
+
+        if (previous?.role !== "user") {
+            return;
+        }
+
+        // Drop the failed user turn and resend it as-is, so it isn't duplicated.
+        this.sessions.messages = messages.slice(0, errorIndex - 1);
+        this.promt = previous.content;
+        this.attachments.pendingAttachments = previous.attachments ?? [];
+        await this.processPromt();
+    }
+
+    // Animates "Thinking..." dots. Started once; loading another model must not stack intervals.
+    private startThinkingTicker(): void {
+        if (this.thinkingTicker) {
+            return;
+        }
+
+        this.thinkingTicker = setInterval(() => {
+            if (!this.thinking) {
+                this.thinkingMessageDots = 0;
+                return;
+            }
+
+            this.scrollToPivot();
+
+            this.thinkingMessage = t("message.thinking");
+            for (let i = 1; i <= this.thinkingMessageDots; i++) {
+                this.thinkingMessage += ".";
+            }
+
+            this.thinkingMessageDots++;
+            if (this.thinkingMessageDots > 3) {
+                this.thinkingMessageDots = 1;
+            }
+        }, 500);
+    }
+
+    detectWebgpu(): void {
+        this.webgpuSupported = typeof navigator !== "undefined" && "gpu" in navigator;
     }
 
     handleSelectedModelUpdated(): void {
         console.log(`Model: ${this.settingsState.settings.selectedModel}`);
         this.errorMessage = "";
-        this.infoMessage =
-            "El próximo mensaje cargará el modelo seleccionado. El historial se mantendrá.";
+        this.infoMessage = t("engine.modelChanged");
     }
 
     async preloadWebllm(): Promise<void> {
@@ -137,11 +216,22 @@ export class ChatEngineState {
                 this.downloadProgress = Math.round(parseResult.data.progress * 100);
             };
 
-            this.infoMessage = `Cargando ${selectedModel}...`;
-            const mlConfig = this.webllm!.prebuiltAppConfig as any;
-            mlConfig.useIndexedDBCache = this.settingsState.settings.useIndexedDBCache;
+            this.infoMessage = t("banner.loading", { model: selectedModel });
+            // Free the previous model's VRAM before loading another one.
+            if (this.engine) {
+                try {
+                    await this.engine.unload();
+                } catch (unloadError) {
+                    // After a GPU device loss the engine is already disposed; nothing left to free.
+                    console.warn("Failed to unload previous engine", unloadError);
+                }
+                this.engine = undefined;
+                this.loadedModel = "";
+            }
+
+            const cacheBackend = this.settingsState.settings.useIndexedDBCache ? "indexeddb" : "cache";
             this.engine = await this.webllm!.CreateMLCEngine(selectedModel, {
-                appConfig: mlConfig,
+                appConfig: this.appConfigFor(cacheBackend),
                 initProgressCallback,
             });
 
@@ -149,32 +239,15 @@ export class ChatEngineState {
             this.downloadProgress = 0;
             this.loadingModel = false;
             this.loadedModel = selectedModel;
+            void this.refreshCachedModels();
             await tick();
             this.focusInput();
-
-            setInterval(() => {
-                if (!this.thinking) {
-                    this.thinkingMessageDots = 0;
-                    return;
-                }
-
-                this.scrollToPivot();
-
-                this.thinkingMessage = "Pensando";
-                for (let i = 1; i <= this.thinkingMessageDots; i++) {
-                    this.thinkingMessage += ".";
-                }
-
-                this.thinkingMessageDots++;
-                if (this.thinkingMessageDots > 3) {
-                    this.thinkingMessageDots = 1;
-                }
-            }, 500);
+            this.startThinkingTicker();
         } catch (error) {
             const rawMessage = error instanceof Error ? error.message : String(error);
             const msg = this.isDeviceLostError(rawMessage)
-                ? "El controlador de video perdió el dispositivo GPU y no pudo iniciar el modelo (falla de driver, sobrecarga o falta de VRAM). Prueba: recargar la página, cerrar otras apps/pestañas que usen la GPU, o actualizar el driver de video."
-                : `Error al iniciar el modelo: ${error}`;
+                ? t("engine.deviceLostOnLoad")
+                : t("engine.loadError", { msg: rawMessage });
             console.error(msg, error);
             this.errorMessage = msg;
             this.loadingModel = false;
@@ -236,7 +309,7 @@ export class ChatEngineState {
         const reply = await this.engine!.chat.completions.create({
             stream: false,
             messages: messagesToProcess,
-            ...(useTools ? { tools: tools as any } : {}),
+            ...(useTools ? { tools: getTools() as any } : {}),
         });
 
         if (reply.choices.length === 0) {
@@ -266,7 +339,7 @@ export class ChatEngineState {
             messages: messagesToProcess,
             temperature: 0.7,
             stream: true,
-            ...(useTools ? { tools: tools as any } : {}),
+            ...(useTools ? { tools: getTools() as any } : {}),
         });
 
         this.writtingResponse = true;
@@ -335,7 +408,7 @@ export class ChatEngineState {
     }
 
     private buildMessagesToProcess(systemMessageContent: string, extraUserMessage?: ChatMessage): WebLLMType.ChatCompletionMessageParam[] {
-        const mapped = this.sessions.messages.map(m => {
+        const mapped = this.sessions.messages.filter(m => !m.error).map(m => {
             if (m.role === "tool") {
                 return {
                     role: "tool",
@@ -396,8 +469,11 @@ export class ChatEngineState {
     async processPromt(): Promise<void> {
         const pendingAttachments = this.attachments.pendingAttachments;
         if (this.promt.trim().length === 0 && pendingAttachments.length === 0) return;
+        if (this.inputBlocked) return;
 
         await this.loadModel();
+        // loadModel reports its own failure through errorMessage; don't send to a missing engine.
+        if (this.loadedModel !== this.settingsState.settings.selectedModel) return;
         this.thinking = true;
         this.stopStreaming = false;
 
@@ -416,16 +492,17 @@ export class ChatEngineState {
                             const fileData = await file.handle.getFile();
                             text = await fileData.text();
                         }
-                        contextText += `\n--- ARCHIVO: ${file.relativePath} ---\n${capText(text, file.relativePath)}\n`;
+                        contextText += `\n${t("llm.ragFile", { path: file.relativePath })}\n${capText(text, file.relativePath)}\n`;
                     } catch (fileErr) {
                         console.error(`Error reading ${file.relativePath}`, fileErr);
                     }
                 }
             }
 
+            const systemPrompt = this.settingsState.effectiveSystemPrompt;
             const systemMessageContentWithContext = contextText
-                ? `${settings.systemMessageContent}\n\n[CONTEXTO LOCAL COMPARTIDO POR EL USUARIO]\nUsa la siguiente información de los archivos locales del usuario para responder su consulta de forma offline y privada:\n${contextText}\n`
-                : settings.systemMessageContent;
+                ? `${systemPrompt}\n\n${t("llm.ragHeader")}\n${contextText}\n`
+                : systemPrompt;
 
             const attachmentsForMessage = this.attachments.take();
 
@@ -490,7 +567,7 @@ export class ChatEngineState {
         } catch (error) {
             const msg = this.describeProcessError(error);
             console.error(msg, error);
-            this.appendErrorAsAssistantMessage(msg);
+            this.appendErrorMessage(msg);
         }
 
         this.focusInput();
@@ -507,7 +584,7 @@ export class ChatEngineState {
 
         try {
             const settings = this.settingsState.settings;
-            const messagesToProcess = this.buildMessagesToProcess(settings.systemMessageContent);
+            const messagesToProcess = this.buildMessagesToProcess(this.settingsState.effectiveSystemPrompt);
 
             this.sessions.messages = [
                 ...this.sessions.messages,
@@ -551,7 +628,7 @@ export class ChatEngineState {
         } catch (error) {
             const msg = this.describeProcessError(error);
             console.error(msg, error);
-            this.appendErrorAsAssistantMessage(msg);
+            this.appendErrorMessage(msg);
         }
 
         this.focusInput();
@@ -617,5 +694,56 @@ export class ChatEngineState {
         console.log("Stopping response...");
         this.stopStreaming = true;
         this.engine?.interruptGenerate();
+    }
+
+    // webllm picks the storage via appConfig.cacheBackend ("cache" = Cache API by default).
+    // Models may live in either store the app can use, so always check/delete in both.
+    private static readonly cacheBackends: NonNullable<WebLLMType.AppConfig["cacheBackend"]>[] = ["cache", "indexeddb"];
+
+    private appConfigFor(cacheBackend: NonNullable<WebLLMType.AppConfig["cacheBackend"]>): WebLLMType.AppConfig {
+        return { ...this.webllm!.prebuiltAppConfig, cacheBackend };
+    }
+
+    async refreshCachedModels(): Promise<void> {
+        await this.preloadWebllm();
+        const cached: string[] = [];
+        for (const { id } of models) {
+            for (const cacheBackend of ChatEngineState.cacheBackends) {
+                try {
+                    if (await this.webllm!.hasModelInCache(id, this.appConfigFor(cacheBackend))) {
+                        cached.push(id);
+                        break;
+                    }
+                } catch (error) {
+                    console.warn(`hasModelInCache failed for ${id}`, error);
+                }
+            }
+        }
+        this.cachedModels = cached;
+        this.cacheChecked = true;
+    }
+
+    async deleteModel(modelId: string): Promise<void> {
+        if (this.loadingModel || this.thinking || this.deletingModel) {
+            return;
+        }
+
+        this.deletingModel = modelId;
+        try {
+            await this.preloadWebllm();
+
+            if (modelId === this.loadedModel) {
+                await this.engine?.unload();
+                this.engine = undefined;
+                this.loadedModel = "";
+            }
+
+            for (const cacheBackend of ChatEngineState.cacheBackends) {
+                await this.webllm!.deleteModelAllInfoInCache(modelId, this.appConfigFor(cacheBackend));
+            }
+        } finally {
+            this.deletingModel = "";
+            await this.refreshCachedModels();
+        }
     }
 }

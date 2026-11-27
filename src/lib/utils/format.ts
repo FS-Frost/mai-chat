@@ -1,3 +1,5 @@
+import { t } from "$lib/i18n/index.svelte";
+
 export function sizeToString(sizeInMB: number): string {
     if (sizeInMB < 1000) {
         return `${sizeInMB.toFixed(1)} MB`;
@@ -23,5 +25,5 @@ export const MAX_INJECTED_FILE_CHARS = 6000;
 export function capText(text: string, label: string): string {
     if (text.length <= MAX_INJECTED_FILE_CHARS) return text;
     return text.slice(0, MAX_INJECTED_FILE_CHARS) +
-        `\n[... contenido truncado: "${label}" excede el límite de contexto del modelo actual ...]`;
+        `\n${t("llm.truncated", { label })}`;
 }

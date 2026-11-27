@@ -4,17 +4,20 @@
     import type { SettingsState } from "$lib/state/settingsState.svelte";
     import type { SpeechState } from "$lib/state/speechState.svelte";
     import type { ChatEngineState } from "$lib/state/chatEngineState.svelte";
+    import { t } from "$lib/i18n/index.svelte";
     import InteractiveToolForm from "./InteractiveToolForm.svelte";
 
     let {
         msg,
         index,
+        isLast,
         settings,
         speech,
         engine,
     }: {
         msg: ChatMessage;
         index: number;
+        isLast: boolean;
         settings: SettingsState;
         speech: SpeechState;
         engine: ChatEngineState;
@@ -37,57 +40,63 @@
                 copied = false;
             }, 2000);
         } catch (err) {
-            console.error("Error al copiar texto: ", err);
+            console.error("Failed to copy text:", err);
         }
     }
 
+    // Small = 12px, Normal = 14px, Large = 16px.
     const bubbleTextClass = $derived(
-        settings.settings.fontSize === 'small' ? 'text-xs' :
-        settings.settings.fontSize === 'large' ? 'text-base md:text-lg' :
-        'text-xs md:text-sm'
+        settings.settings.fontSize === "small" ? "text-xs" :
+        settings.settings.fontSize === "large" ? "text-base" :
+        "text-sm"
     );
+
+    const speaking = $derived(speech.speakingMessageIndex === index);
 </script>
 
-{#if msg.role === 'user'}
+{#snippet copyButton()}
+    <button
+        type="button"
+        class="msg-action"
+        aria-label={copied ? t("message.copied") : t("message.copy")}
+        title={copied ? t("message.copied") : t("message.copy")}
+        onclick={() => copyToClipboard(msg.content)}
+    >
+        <i class="fa-solid {copied ? 'fa-check text-success' : 'fa-copy'}" aria-hidden="true"></i>
+    </button>
+{/snippet}
+
+{#if msg.role === "user"}
     <div class="chat chat-end">
-        <div class="chat-header text-xs font-semibold opacity-70 mb-1 flex items-center gap-1.5 select-none">
-            Tú
+        <div class="chat-header text-xs font-semibold text-base-content/75 mb-1 flex items-center gap-1">
+            {t("message.you")}
             {#if msg.content}
-                <button
-                    class="hover:text-primary transition-colors cursor-pointer text-[10px]"
-                    on:click={() => copyToClipboard(msg.content)}
-                    title="Copiar mensaje"
-                >
-                    {#if copied}
-                        <i class="fa-solid fa-check text-success"></i>
-                    {:else}
-                        <i class="fa-solid fa-copy"></i>
-                    {/if}
-                </button>
+                {@render copyButton()}
             {/if}
         </div>
         <div class="chat-bubble bg-base-300 text-base-content font-normal max-w-[85%] leading-relaxed rounded-2xl rounded-tr-none {bubbleTextClass}">
-            <p class="whitespace-pre-wrap">{msg.content}</p>
+            <p class="whitespace-pre-wrap break-words">{msg.content}</p>
 
             {#if msg.ragContext}
                 <button
                     type="button"
-                    class="mt-2 inline-flex items-center gap-1.5 text-[10px] font-semibold text-primary hover:text-primary/80 clickable"
-                    on:click={() => contextVisible = !contextVisible}
+                    class="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:text-primary/80"
+                    aria-expanded={contextVisible}
+                    onclick={() => (contextVisible = !contextVisible)}
                 >
-                    <i class="fa-solid fa-folder-tree"></i>
-                    Contexto ({msg.ragContext.files.length})
-                    <i class="fa-solid {contextVisible ? 'fa-chevron-up' : 'fa-chevron-down'} text-[9px]"></i>
+                    <i class="fa-solid fa-folder-tree" aria-hidden="true"></i>
+                    {t("message.context", { n: msg.ragContext.files.length })}
+                    <i class="fa-solid {contextVisible ? 'fa-chevron-up' : 'fa-chevron-down'} text-xs" aria-hidden="true"></i>
                 </button>
 
                 {#if contextVisible}
-                    <div class="mt-2 p-2.5 rounded-xl bg-base-100 border border-outline-variant/30 text-left space-y-2 max-w-full">
+                    <div class="mt-2 p-2.5 rounded-xl bg-base-100 border border-outline-variant/40 text-left space-y-2 max-w-full">
                         <div class="flex flex-wrap gap-1">
                             {#each msg.ragContext.files as f}
-                                <span class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-base-300 text-outline truncate max-w-[160px]">{f}</span>
+                                <span class="text-xs font-mono px-1.5 py-0.5 rounded bg-base-300 text-base-content/80 truncate max-w-[200px]">{f}</span>
                             {/each}
                         </div>
-                        <pre class="text-[10px] font-mono whitespace-pre-wrap max-h-64 overflow-y-auto text-base-content/80">{msg.ragContext.text}</pre>
+                        <pre class="text-xs font-mono whitespace-pre-wrap max-h-64 overflow-y-auto text-base-content/85">{msg.ragContext.text}</pre>
                     </div>
                 {/if}
             {/if}
@@ -95,20 +104,21 @@
             {#if msg.attachments && msg.attachments.length > 0}
                 <button
                     type="button"
-                    class="mt-2 inline-flex items-center gap-1.5 text-[10px] font-semibold text-primary hover:text-primary/80 clickable"
-                    on:click={() => attachmentsVisible = !attachmentsVisible}
+                    class="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:text-primary/80"
+                    aria-expanded={attachmentsVisible}
+                    onclick={() => (attachmentsVisible = !attachmentsVisible)}
                 >
-                    <i class="fa-solid fa-paperclip"></i>
-                    Adjuntos ({msg.attachments.length})
-                    <i class="fa-solid {attachmentsVisible ? 'fa-chevron-up' : 'fa-chevron-down'} text-[9px]"></i>
+                    <i class="fa-solid fa-paperclip" aria-hidden="true"></i>
+                    {t("message.attachments", { n: msg.attachments.length })}
+                    <i class="fa-solid {attachmentsVisible ? 'fa-chevron-up' : 'fa-chevron-down'} text-xs" aria-hidden="true"></i>
                 </button>
 
                 {#if attachmentsVisible}
-                    <div class="mt-2 p-2.5 rounded-xl bg-base-100 border border-outline-variant/30 text-left space-y-2 max-w-full">
+                    <div class="mt-2 p-2.5 rounded-xl bg-base-100 border border-outline-variant/40 text-left space-y-2 max-w-full">
                         {#each msg.attachments as att}
                             <div class="space-y-1">
-                                <span class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-base-300 text-outline inline-block truncate max-w-[200px]">{att.name}</span>
-                                <pre class="text-[10px] font-mono whitespace-pre-wrap max-h-64 overflow-y-auto text-base-content/80">{att.text}</pre>
+                                <span class="text-xs font-mono px-1.5 py-0.5 rounded bg-base-300 text-base-content/80 inline-block truncate max-w-[240px]">{att.name}</span>
+                                <pre class="text-xs font-mono whitespace-pre-wrap max-h-64 overflow-y-auto text-base-content/85">{att.text}</pre>
                             </div>
                         {/each}
                     </div>
@@ -116,38 +126,47 @@
             {/if}
         </div>
     </div>
-{:else if msg.role === 'assistant'}
+{:else if msg.role === "assistant" && msg.error}
     <div class="chat chat-start">
-        <div class="chat-header text-xs font-semibold opacity-70 mb-1 flex items-center gap-1.5 select-none">
-            Mai
-            {#if msg.content}
+        <div class="chat-header text-xs font-semibold text-base-content/75 mb-1">{t("message.mai")}</div>
+        <div class="chat-bubble max-w-[85%] rounded-2xl rounded-tl-none border border-error/50 bg-error/10 text-base-content {bubbleTextClass}" role="alert">
+            <p class="flex items-center gap-2 font-semibold text-error">
+                <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> {t("message.errorTitle")}
+            </p>
+            <p class="mt-1 leading-relaxed break-words">{msg.content}</p>
+            {#if isLast}
                 <button
-                    class="hover:text-primary transition-colors cursor-pointer text-[10px]"
-                    on:click={() => speech.speakText(msg.content, index, settings.settings)}
-                    title="Leer en voz alta"
+                    type="button"
+                    class="btn btn-sm btn-outline btn-error mt-3 gap-1.5"
+                    disabled={engine.thinking || engine.loadingModel}
+                    onclick={() => engine.retryFromError(index)}
                 >
-                    {#if speech.speakingMessageIndex === index}
-                        <i class="fa-solid fa-volume-xmark text-error animate-pulse"></i>
-                    {:else}
-                        <i class="fa-solid fa-volume-high"></i>
-                    {/if}
-                </button>
-                <button
-                    class="hover:text-primary transition-colors cursor-pointer text-[10px]"
-                    on:click={() => copyToClipboard(msg.content)}
-                    title="Copiar mensaje"
-                >
-                    {#if copied}
-                        <i class="fa-solid fa-check text-success"></i>
-                    {:else}
-                        <i class="fa-solid fa-copy"></i>
-                    {/if}
+                    <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> {t("message.retry")}
                 </button>
             {/if}
         </div>
-        <div class="chat-bubble bg-base-300/60 border border-outline-variant/60 text-base-content font-normal max-w-[85%] leading-relaxed rounded-2xl rounded-tl-none shadow-[inset_0_0_20px_rgba(210,187,255,0.05)] {bubbleTextClass}">
+    </div>
+{:else if msg.role === "assistant"}
+    <div class="chat chat-start">
+        <div class="chat-header text-xs font-semibold text-base-content/75 mb-1 flex items-center gap-1">
+            {t("message.mai")}
             {#if msg.content}
-                <div class="markdown-content">
+                <button
+                    type="button"
+                    class="msg-action"
+                    aria-label={speaking ? t("message.stopReading") : t("message.readAloud")}
+                    aria-pressed={speaking}
+                    title={speaking ? t("message.stopReading") : t("message.readAloud")}
+                    onclick={() => speech.speakText(msg.content, index, settings.settings)}
+                >
+                    <i class="fa-solid {speaking ? 'fa-volume-xmark text-error animate-pulse' : 'fa-volume-high'}" aria-hidden="true"></i>
+                </button>
+                {@render copyButton()}
+            {/if}
+        </div>
+        <div class="chat-bubble bg-base-200 border border-outline-variant/50 text-base-content font-normal max-w-[85%] leading-relaxed rounded-2xl rounded-tl-none {bubbleTextClass}">
+            {#if msg.content}
+                <div class="markdown-content break-words">
                     {@html msg.content}
                 </div>
             {/if}
@@ -156,16 +175,15 @@
                 <InteractiveToolForm form={msg.interactiveForm} {index} {engine} />
             {/if}
 
-            <!-- Performance Benchmark metrics line -->
             {#if msg.stats}
-                <div class="chat-footer text-[10px] text-outline mt-2 pt-2 border-t border-outline-variant/20 flex items-center gap-2.5 select-none font-mono">
-                    <div class="tooltip tooltip-top cursor-help" data-tip="t/s: Velocidad de generación de texto. Indica cuántas palabras o fragmentos genera por segundo.">
-                        <span class="border-b border-dashed border-outline-variant/50 pb-0.5">{msg.stats.tokensPerSec} t/s</span>
-                    </div>
-                    <span>•</span>
-                    <div class="tooltip tooltip-top cursor-help" data-tip="TTFT: Tiempo hasta el primer token. Mide los milisegundos que tarda en empezar a responder.">
-                        <span class="border-b border-dashed border-outline-variant/50 pb-0.5">TTFT: {msg.stats.ttftMs}ms</span>
-                    </div>
+                <div class="chat-footer text-xs text-outline mt-2 pt-2 border-t border-outline-variant/30 flex items-center gap-2.5 font-mono">
+                    <span class="tooltip tooltip-top cursor-help" data-tip={t("message.tpsTip")}>
+                        <span class="border-b border-dashed border-outline-variant pb-0.5">{msg.stats.tokensPerSec} t/s</span>
+                    </span>
+                    <span aria-hidden="true">•</span>
+                    <span class="tooltip tooltip-top cursor-help" data-tip={t("message.ttftTip")}>
+                        <span class="border-b border-dashed border-outline-variant pb-0.5">TTFT: {msg.stats.ttftMs}ms</span>
+                    </span>
                 </div>
             {/if}
         </div>

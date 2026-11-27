@@ -10,6 +10,7 @@
         onselect,
         class: className = "",
         expandOnOpen = false,
+        ariaLabel = "",
     }: {
         id?: string;
         disabled?: boolean;
@@ -19,10 +20,15 @@
         onselect: (value: string) => void;
         class?: string;
         expandOnOpen?: boolean;
+        ariaLabel?: string;
     } = $props();
+
+    // Unique id for aria-controls / aria-activedescendant.
+    const listId = `select-list-${Math.random().toString(36).slice(2, 9)}`;
 
     let search = $state("");
     let open = $state(false);
+    let activeIndex = $state(-1);
     let inputEl = $state<HTMLInputElement | null>(null);
     let dropdownStyle = $state("");
 
@@ -54,36 +60,78 @@
         dropdownStyle = `top:${rect.bottom + 4}px; left:${rect.left}px; width:${rect.width}px`;
     }
 
-    async function onFocus(): Promise<void> {
+    async function openList(): Promise<void> {
         if (disabled) {
             return;
         }
 
         search = "";
         open = true;
+        activeIndex = Math.max(0, options.findIndex((o) => o.value === value));
         await tick();
         updateDropdownPosition();
     }
 
+    function closeList(): void {
+        open = false;
+        search = "";
+        activeIndex = -1;
+    }
+
     function onBlur(): void {
-        setTimeout(() => {
-            open = false;
-            search = "";
-        }, 150);
+        setTimeout(closeList, 150);
+    }
+
+    function scrollActiveIntoView(): void {
+        tick().then(() => document.getElementById(`${listId}-${activeIndex}`)?.scrollIntoView({ block: "nearest" }));
     }
 
     function onKeydown(e: KeyboardEvent): void {
         if (e.key === "Escape") {
-            open = false;
-            search = "";
-            inputEl?.blur();
+            if (open) {
+                // Close only the list, not the surrounding dialog.
+                e.stopPropagation();
+                closeList();
+            }
+            return;
+        }
+
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            if (!open) {
+                openList();
+                return;
+            }
+            const count = filteredOptions.length;
+            if (count === 0) {
+                return;
+            }
+            const delta = e.key === "ArrowDown" ? 1 : -1;
+            activeIndex = (activeIndex + delta + count) % count;
+            scrollActiveIntoView();
+            return;
+        }
+
+        if (e.key === "Enter" && open) {
+            e.preventDefault();
+            const opt = filteredOptions[activeIndex];
+            if (opt) {
+                pick(opt.value);
+            }
+        }
+    }
+
+    function onInput(e: Event): void {
+        search = (e.currentTarget as HTMLInputElement).value;
+        activeIndex = 0;
+        if (!open) {
+            openList();
         }
     }
 
     function pick(optValue: string): void {
         onselect(optValue);
-        open = false;
-        search = "";
+        closeList();
     }
 </script>
 
@@ -95,33 +143,41 @@
         bind:this={inputEl}
         {id}
         type="text"
+        role="combobox"
+        aria-label={ariaLabel || undefined}
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-autocomplete="list"
+        aria-activedescendant={open && activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined}
         {disabled}
         placeholder={placeholder || selectedLabel}
         value={open ? search : selectedLabel}
-        oninput={(e) => (search = (e.currentTarget as HTMLInputElement).value)}
-        onfocus={onFocus}
+        oninput={onInput}
+        onfocus={openList}
         onblur={onBlur}
         onkeydown={onKeydown}
         autocomplete="off"
-        class="w-full truncate rounded-field border border-outline-variant/40 bg-base-100 text-base-content text-xs px-3 py-1.5 cursor-pointer transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 focus:cursor-text disabled:opacity-50 disabled:cursor-not-allowed placeholder:text-outline"
+        class="w-full truncate rounded-field border border-outline-variant/60 bg-base-100 text-base-content text-sm px-3 py-1.5 cursor-pointer transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/30 focus:cursor-text disabled:opacity-50 disabled:cursor-not-allowed placeholder:text-outline"
     />
 </div>
 
 {#if open && filteredOptions.length > 0}
     <ul
         use:portal
+        id={listId}
+        role="listbox"
         style={dropdownStyle}
-        class="fixed z-[1200] max-h-64 overflow-y-auto rounded-field border border-outline-variant/40 bg-base-100 shadow-lg py-1 text-xs"
+        class="fixed z-[1200] max-h-64 overflow-y-auto rounded-field border border-outline-variant/60 bg-base-100 shadow-lg py-1 text-sm"
     >
-        {#each filteredOptions as opt (opt.value)}
-            <li>
-                <button
-                    type="button"
-                    onmousedown={() => pick(opt.value)}
-                    class="w-full text-left px-3 py-1.5 whitespace-normal break-words transition-colors hover:bg-base-300/30 {opt.value === value ? 'font-semibold text-primary' : 'text-base-content'}"
-                >
-                    {opt.label}
-                </button>
+        {#each filteredOptions as opt, index (opt.value)}
+            <li
+                id="{listId}-{index}"
+                role="option"
+                aria-selected={opt.value === value}
+                class="w-full text-left px-3 py-1.5 whitespace-normal break-words cursor-pointer transition-colors {index === activeIndex ? 'bg-base-300/60' : 'hover:bg-base-300/40'} {opt.value === value ? 'font-semibold text-primary' : 'text-base-content'}"
+                onmousedown={() => pick(opt.value)}
+            >
+                {opt.label}
             </li>
         {/each}
     </ul>

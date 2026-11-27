@@ -1,5 +1,6 @@
 import type { SettingsState } from "./settingsState.svelte";
 import type { ChatEngineState } from "./chatEngineState.svelte";
+import { t } from "$lib/i18n/index.svelte";
 
 export interface AnimeGif {
     src: string;
@@ -15,11 +16,11 @@ export class AnimeMascotState {
     private gifState: AnimeGif | null = $derived.by(() => {
         const settings = this.settingsState.settings;
         if (!settings.animeModeEnabled) return null;
-        if (this.justEnabled) return { src: "img/gif0.gif", alt: "¡Yay!", label: "¡Yay!" };
-        if (this.chatEngine.errorMessage.length > 0) return { src: "img/gif2.gif", alt: "Error", label: "Error" };
-        if (this.chatEngine.loadingModel) return { src: "img/gif0.gif", alt: "Cargando", label: "Cargando modelo..." };
-        if (this.chatEngine.writtingResponse) return { src: "img/gif1.webp", alt: "Escribiendo", label: "Escribiendo..." };
-        if (this.chatEngine.thinking) return { src: "img/gif1.webp", alt: "Pensando", label: "Pensando..." };
+        if (this.justEnabled) return { src: "img/gif0.gif", alt: t("anime.yay"), label: t("anime.yay") };
+        if (this.chatEngine.errorMessage.length > 0) return { src: "img/gif2.gif", alt: t("anime.error"), label: t("anime.error") };
+        if (this.chatEngine.loadingModel) return { src: "img/gif0.gif", alt: t("anime.loading"), label: t("anime.loading") };
+        if (this.chatEngine.writtingResponse) return { src: "img/gif1.webp", alt: t("anime.writing"), label: t("anime.writing") };
+        if (this.chatEngine.thinking) return { src: "img/gif1.webp", alt: t("anime.thinking"), label: t("anime.thinking") };
         return null;
     });
 

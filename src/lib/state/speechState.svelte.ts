@@ -1,6 +1,11 @@
 import { browser } from "$app/environment";
 import type { Settings } from "$lib/types/settings";
 import type { ConfirmModalState } from "./confirmModalState.svelte";
+import { i18n, t } from "$lib/i18n/index.svelte";
+
+function speechLang(): string {
+    return i18n.locale === "es" ? "es-ES" : "en-US";
+}
 
 export const PREFERRED_DEFAULT_VOICE = "Microsoft Catalina Online (Natural) - Spanish (Chile) (es-CL)";
 
@@ -28,27 +33,13 @@ export class SpeechState {
             let label = code.toUpperCase();
             if (browser) {
                 try {
-                    const displayNames = new Intl.DisplayNames(['es'], { type: 'language' });
+                    const displayNames = new Intl.DisplayNames([i18n.locale], { type: 'language' });
                     const name = displayNames.of(code);
                     if (name) {
                         label = name.charAt(0).toUpperCase() + name.slice(1);
                     }
                 } catch (e) {
-                    const fallbacks: Record<string, string> = {
-                        es: "Español",
-                        en: "Inglés",
-                        fr: "Francés",
-                        de: "Alemán",
-                        it: "Italiano",
-                        pt: "Portugués",
-                        zh: "Chino",
-                        ja: "Japonés",
-                        ru: "Ruso",
-                        ko: "Coreano"
-                    };
-                    if (fallbacks[code]) {
-                        label = fallbacks[code];
-                    }
+                    // Intl.DisplayNames unavailable: keep the ISO code as label.
                 }
             }
             return { code, label };
@@ -71,26 +62,13 @@ export class SpeechState {
             let label = code;
             if (browser) {
                 try {
-                    const displayNames = new Intl.DisplayNames(['es'], { type: 'region' });
+                    const displayNames = new Intl.DisplayNames([i18n.locale], { type: 'region' });
                     const name = displayNames.of(code);
                     if (name) {
                         label = name;
                     }
                 } catch (e) {
-                    const fallbacks: Record<string, string> = {
-                        CL: "Chile",
-                        ES: "España",
-                        MX: "México",
-                        AR: "Argentina",
-                        CO: "Colombia",
-                        US: "Estados Unidos",
-                        UY: "Uruguay",
-                        VE: "Venezuela",
-                        PE: "Perú"
-                    };
-                    if (fallbacks[code]) {
-                        label = fallbacks[code];
-                    }
+                    // Intl.DisplayNames unavailable: keep the ISO code as label.
                 }
             }
             return { code, label };
@@ -130,7 +108,8 @@ export class SpeechState {
             }
         }
 
-        if (!this.isLanguageInitialized) {
+        // The Chilean Catalina default only makes sense when the app runs in Spanish.
+        if (!this.isLanguageInitialized && i18n.locale === "es") {
             let preferredVoice = this.availableVoices.find(v => v.name === PREFERRED_DEFAULT_VOICE);
 
             if (!preferredVoice) {
@@ -155,9 +134,9 @@ export class SpeechState {
         }
 
         if (!this.isLanguageInitialized) {
-            const hasSpanish = this.availableVoices.some(v => v.lang.split('-')[0].toLowerCase() === "es");
-            if (hasSpanish) {
-                this.selectedLanguageFilter = "es";
+            const hasLocaleVoices = this.availableVoices.some(v => v.lang.split('-')[0].toLowerCase() === i18n.locale);
+            if (hasLocaleVoices) {
+                this.selectedLanguageFilter = i18n.locale;
                 this.selectedCountryFilter = "all";
             } else {
                 this.selectedLanguageFilter = "all";
@@ -171,7 +150,7 @@ export class SpeechState {
         if (!browser) return;
         const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
         if (!SpeechRecognition) {
-            await this.confirmModal.show("El reconocimiento de voz no está soportado en este navegador.", "alert", "Función no disponible");
+            await this.confirmModal.show(t("audio.sttUnsupported"), "alert", t("audio.sttUnsupportedTitle"));
             return;
         }
 
@@ -183,7 +162,7 @@ export class SpeechState {
 
         try {
             this.recognition = new SpeechRecognition();
-            this.recognition.lang = "es-ES";
+            this.recognition.lang = speechLang();
             this.recognition.continuous = false;
             this.recognition.interimResults = false;
 
@@ -231,10 +210,10 @@ export class SpeechState {
             if (voice) {
                 utterance.voice = voice;
             } else {
-                utterance.lang = "es-ES";
+                utterance.lang = speechLang();
             }
         } else {
-            utterance.lang = "es-ES";
+            utterance.lang = speechLang();
         }
 
         utterance.rate = settings.audioRate ?? 1.0;
