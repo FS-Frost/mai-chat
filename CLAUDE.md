@@ -21,6 +21,10 @@ Chat con LLMs que corren 100% en el navegador (WebGPU) con `@mlc-ai/web-llm`. Sv
 - "respuesta" → `ChatMessage.content` de un mensaje `assistant`: Markdown original (las respuestas antiguas pueden ser HTML ya renderizado).
 - "render de Markdown" → `renderMarkdown(md, { streaming })` en `src/lib/markdown/`: marked + highlight.js + DOMPurify; con `streaming` cierra temporalmente la sintaxis abierta solo para mostrar.
 - "conversación" → `ChatSession` en `localStorage["maichat.sessions"]`.
+- "modelo" (catálogo) → una entrada por modelo en `src/lib/models.ts` con variantes `id16`/`id32` (q4f16 si la GPU tiene `shader-f16`, si no q4f32), categoría (Código / Razonamiento / General / Herramientas), ventana máxima y bytes de KV por token.
+- "contexto" (ventana) → `Settings.contextWindow` (4096 u 8192), pasado a web-llm como `context_window_size`; cambiarlo recarga el modelo. Tope de 8k a propósito: web-llm hace el prefill en bloques fijos de 2048 tokens (del modelo compilado, `prefill_chunk_size` no se puede sobrescribir) y en Windows un bloque que atiende a más de ~8k tokens supera el timeout de GPU (~2 s, TDR) → `DXGI_ERROR_DEVICE_HUNG`. No subirlo sin volver a probar en Windows.
+- "contexto inteligente" → `buildKnowledgeContext(query, budget)`: árbol de archivos + archivos `@mencionados` completos + relevantes por palabras clave dentro del presupuesto de tokens.
+- "proyecto" (ciclo P3, pendiente) → unidad con archivos, conversaciones y prompt; vive en el navegador (OPFS) con carpeta de disco opcional (Chrome/Edge) e import/export ZIP. Mai solo escribe archivos con aprobación explícita (diff aceptar/rechazar).
 - "diagnóstico" → Ajustes → Modelo → Diagnóstico: GPU en uso (`ChatEngineState.gpuInfo`) y último contexto enviado (`ChatEngineState.lastRequest`, también en consola como `[mai] context sent to the model`).
 
 ## Reglas
@@ -28,7 +32,7 @@ Chat con LLMs que corren 100% en el navegador (WebGPU) con `@mlc-ai/web-llm`. Sv
 - Todo texto visible pasa por `t()` (`src/lib/i18n/index.svelte.ts`). Claves en `es.ts`; `en.ts` está tipado contra ellas, así que una clave faltante rompe el type-check. Nunca strings literales en componentes.
 - Los textos enviados al modelo (system prompt por defecto, descripciones de tools, bloques de RAG/adjuntos) también usan `t()` (claves `prompt.*` y `llm.*`) para que el modelo responda en el idioma activo.
 - `Settings.systemMessageContent === ""` significa "usar el prompt por defecto del idioma" (`SettingsState.effectiveSystemPrompt`).
-- Los mensajes con `error: true` nunca se envían al modelo (`buildMessagesToProcess` los filtra).
+- Los mensajes con `error: true` nunca se envían al modelo (`ChatEngineState.buildRequest` los filtra).
 - Las respuestas se guardan como Markdown, nunca como HTML; se renderizan al mostrar con `renderMarkdown`.
 - Nunca `{@html}` con contenido que no pase por DOMPurify (salida del modelo, archivos de conocimiento y adjuntos son entrada no confiable).
 - Tamaño mínimo de texto: 12px (`text-xs`). Prohibido `text-[9px]`, `text-[10px]`, `text-[11px]`.
@@ -38,6 +42,9 @@ Chat con LLMs que corren 100% en el navegador (WebGPU) con `@mlc-ai/web-llm`. Sv
 - No reactivar los temas built-in de daisyUI (`themes: false` en `styles.css`): su `light` pisa al tema propio.
 - Estilos de elementos (`h1`, `a`, `button`...) van en `@layer base`; fuera de una capa le ganan a las utilidades de Tailwind.
 - El script inline de `src/app.html` aplica tema e idioma antes del primer pintado; mantenerlo en sincronía con `SettingsState.applyTheme` y `applyLanguagePreference`.
+- El razonamiento `<think>…</think>` (Qwen3/Qwen3.5) se muestra plegable y nunca se reenvía al modelo, ni se lee en voz alta, ni se copia.
+- El contexto enviado nunca excede la ventana: se omiten los turnos más antiguos (con aviso) antes de fallar; el error "mensaje demasiado grande" queda solo para un mensaje que por sí solo no cabe.
+- La lista de "Modelos descargados" recorre todos los ids de web-llm (no solo el catálogo) para que las descargas de modelos retirados se puedan borrar.
 - Cada `id` de `src/lib/models.ts` debe existir en `prebuiltAppConfig.model_list` de la versión instalada de web-llm; al actualizar web-llm, revisar el catálogo. Un `selectedModel` guardado que ya no existe vuelve a `defaultModel` al cargar.
 - La app no puede elegir la GPU: web-llm ya pide `high-performance`, pero en Windows el navegador usa la GPU que le asigna el sistema (Configuración → Sistema → Pantalla → Gráficos).
 - `static/worker.js` solo puede borrar cachés con prefijo `pwa-app-cache`; los `webllm/*` contienen los modelos descargados.

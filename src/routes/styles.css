@@ -446,7 +446,20 @@
 	font-weight: 700;
 }
 
+/* Collapsible reasoning (<think>) of reasoning models */
+.reasoning {
+	border-left: 2px solid var(--color-outline-variant);
+	padding-left: 0.625rem;
+}
+.reasoning > summary {
+	list-style: none;
+}
+.reasoning > summary::-webkit-details-marker {
+	display: none;
+}
+
 /* Typing cursor at the end of the reply being streamed */
+.reasoning-text.streaming::after,
 .markdown-content.streaming > :last-child:not(.code-block, ul, ol)::after,
 .markdown-content.streaming > .code-block:last-child code::after,
 .markdown-content.streaming > :is(ul, ol):last-child > li:last-child::after {

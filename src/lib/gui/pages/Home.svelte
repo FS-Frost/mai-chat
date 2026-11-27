@@ -80,6 +80,8 @@
         settings.load();
         settings.applyLanguage();
         engine.detectWebgpu();
+        // Resolves the f16/f32 model variants before checking which are downloaded.
+        engine.detectGpuInfo().then(() => engine.refreshCachedModels());
         sidebarOpen = window.innerWidth >= 768; // Open on desktop initially
         speech.loadVoices(settings.settings);
         if (typeof window.speechSynthesis !== "undefined") {
@@ -169,7 +171,7 @@
 
         <ChatMessages {sessions} {settings} {speech} {engine} onChooseModel={() => openSettings("model")} />
 
-        <InputBar {engine} {attachments} {speech} {settings} hasMessages={sessions.messages.length > 0} />
+        <InputBar {engine} {attachments} {speech} {settings} {rag} hasMessages={sessions.messages.length > 0} />
     </main>
 
     <SettingsModal

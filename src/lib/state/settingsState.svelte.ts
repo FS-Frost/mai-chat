@@ -1,6 +1,6 @@
 import { browser } from "$app/environment";
 import { Settings, defaultModel, defaultSettings, legacyDefaultSystemMessageContent, type ThemePreference } from "$lib/types/settings";
-import { models } from "$lib/models";
+import { findModel, findModelById } from "$lib/models";
 import { getContrastTextColor } from "$lib/utils/format";
 import { applyLanguagePreference, t } from "$lib/i18n/index.svelte";
 
@@ -36,9 +36,10 @@ export class SettingsState {
                 if (loaded.systemMessageContent === legacyDefaultSystemMessageContent) {
                     loaded.systemMessageContent = "";
                 }
-                // A model removed from the catalog can't be loaded anymore.
-                if (!models.some((m) => m.id === loaded.selectedModel)) {
-                    loaded.selectedModel = defaultModel;
+                // Older saves stored a raw web-llm id; map it to its catalog key. A model removed
+                // from the catalog can't be loaded anymore: fall back to the default.
+                if (!findModel(loaded.selectedModel)) {
+                    loaded.selectedModel = findModelById(loaded.selectedModel)?.key ?? defaultModel;
                 }
                 this.settings = loaded;
                 console.log("settings loaded", this.settings);

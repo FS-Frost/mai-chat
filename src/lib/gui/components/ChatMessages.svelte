@@ -3,7 +3,7 @@
     import type { SettingsState } from "$lib/state/settingsState.svelte";
     import type { SpeechState } from "$lib/state/speechState.svelte";
     import type { ChatEngineState } from "$lib/state/chatEngineState.svelte";
-    import { models } from "$lib/models";
+    import { modelDisplayName } from "$lib/models";
     import { sizeToString } from "$lib/utils/format";
     import { t, type TranslationKey } from "$lib/i18n/index.svelte";
     import MessageBubble from "./MessageBubble.svelte";
@@ -29,7 +29,7 @@
     }));
 
     const selectedModelSize = $derived(
-        sizeToString(models.find((m) => m.id === settings.settings.selectedModel)?.vramRequiredInMB ?? 0),
+        sizeToString(engine.selectedVariant.vram),
     );
 
     const needsDownload = $derived(
@@ -90,7 +90,7 @@
                         </div>
                         <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
                             <dt class="text-outline">{t("welcome.model")}</dt>
-                            <dd class="font-mono text-base-content break-all">{settings.settings.selectedModel}</dd>
+                            <dd class="font-mono text-base-content break-all">{modelDisplayName(engine.selectedEntry)}</dd>
                             <dt class="text-outline">{t("welcome.size")}</dt>
                             <dd class="font-mono text-base-content">{selectedModelSize}</dd>
                         </dl>

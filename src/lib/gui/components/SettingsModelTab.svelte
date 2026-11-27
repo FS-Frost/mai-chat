@@ -1,6 +1,6 @@
 <script lang="ts">
-    import Select from "$lib/gui/components/Select.svelte";
-    import { models } from "$lib/models";
+    import ModelPicker from "$lib/gui/components/ModelPicker.svelte";
+    import { contextWindowOptions, estimateVramMB, findModelById } from "$lib/models";
     import { sizeToString } from "$lib/utils/format";
     import type { SettingsState } from "$lib/state/settingsState.svelte";
     import type { ChatEngineState } from "$lib/state/chatEngineState.svelte";
@@ -17,18 +17,10 @@
         confirmModal: ConfirmModalState;
     } = $props();
 
-    let showOnlyToolCallingModels: boolean = $state(false);
     let checkingCache: boolean = $state(true);
 
-    const filteredModels = $derived.by(() => {
-        let list = settings.settings.lowResources
-            ? models.filter((x) => x.lowResourcesRequired)
-            : models;
-        if (showOnlyToolCallingModels) {
-            list = list.filter((x) => (x as any).supportsToolCalling);
-        }
-        return list;
-    });
+    const entry = $derived(engine.selectedEntry);
+    const variant = $derived(engine.selectedVariant);
 
     $effect(() => {
         engine.refreshCachedModels().finally(() => (checkingCache = false));
@@ -79,33 +71,38 @@
 
 <div class="flex-1 overflow-y-auto p-4 md:p-6 space-y-6">
     <section class="space-y-3" aria-labelledby="model-section">
-        <h3 id="model-section" class="settings-section-title">{t("model.section")}</h3>
-        <div class="divide-y divide-outline-variant/20 rounded-2xl glass-card">
-            <div class="relative settings-row flex-wrap sm:flex-nowrap">
-                <div class="settings-row-text">
-                    <span class="settings-row-label">{t("model.model")}</span>
-                    <span class="settings-row-desc">{t("model.modelDesc")}</span>
-                </div>
-                <Select
-                    value={settings.settings.selectedModel}
-                    onselect={(v) => { settings.settings.selectedModel = v; engine.handleSelectedModelUpdated(); }}
-                    disabled={engine.loadingModel || engine.thinking}
-                    ariaLabel={t("model.model")}
-                    class="w-full sm:w-72 shrink-0"
-                    expandOnOpen={true}
-                    options={filteredModels.map((model) => ({
-                        value: model.id,
-                        label: `${model.id} (${sizeToString(model.vramRequiredInMB)}) — ${model.supportsToolCalling ? t("model.withTools") : t("model.withoutTools")}`,
-                    }))}
-                />
+        <h3 id="model-section" class="settings-section-title">{t("model.model")}</h3>
+        <ModelPicker {settings} {engine} disabled={engine.loadingModel || engine.thinking} />
+    </section>
+
+    <section class="space-y-3" aria-labelledby="context-section">
+        <h3 id="context-section" class="settings-section-title">{t("context.title")}</h3>
+        <div class="rounded-2xl glass-card px-4 py-3 space-y-3">
+            <p class="text-xs text-outline leading-relaxed">{t("context.desc")}</p>
+            <div class="grid grid-cols-2 gap-2" role="radiogroup" aria-labelledby="context-section">
+                {#each contextWindowOptions as option (option)}
+                    {@const tooBig = option > entry.maxContext}
+                    {@const active = settings.settings.contextWindow === option}
+                    <button
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        disabled={tooBig || engine.loadingModel || engine.thinking}
+                        class="flex flex-col items-center gap-0.5 rounded-xl border px-3 py-2 transition-colors disabled:cursor-not-allowed disabled:opacity-50 {active ? 'border-primary bg-primary/15' : 'border-outline-variant/60 hover:bg-base-300/40'}"
+                        onclick={() => { settings.settings.contextWindow = option; engine.handleSelectedModelUpdated(); }}
+                    >
+                        <span class="text-sm font-semibold text-base-content">{t("context.option", { k: option / 1024 })}</span>
+                        <span class="text-xs font-mono text-outline">{t("context.vram", { size: sizeToString(estimateVramMB(entry, option, variant.f16)) })}</span>
+                    </button>
+                {/each}
             </div>
-            <label class="settings-row cursor-pointer">
-                <div class="settings-row-text">
-                    <span class="settings-row-label">{t("model.lowRes")}</span>
-                    <span class="settings-row-desc">{t("model.lowResDesc")}</span>
-                </div>
-                <input type="checkbox" bind:checked={settings.settings.lowResources} class="toggle toggle-primary toggle-sm shrink-0" />
-            </label>
+            <p class="text-xs text-outline">{t("context.max")}</p>
+        </div>
+    </section>
+
+    <section class="space-y-3" aria-labelledby="engine-section">
+        <h3 id="engine-section" class="settings-section-title">{t("model.section")}</h3>
+        <div class="divide-y divide-outline-variant/20 rounded-2xl glass-card">
             <label class="settings-row cursor-pointer">
                 <div class="settings-row-text">
                     <span class="settings-row-label">{t("model.cacheIdb")}</span>
@@ -120,14 +117,7 @@
                 </div>
                 <input type="checkbox" bind:checked={settings.settings.streamResponses} class="toggle toggle-primary toggle-sm shrink-0" />
             </label>
-            <div class="flex flex-col gap-2.5 px-4 py-3">
-                <label class="flex items-center justify-between gap-4 cursor-pointer">
-                    <div class="settings-row-text">
-                        <span class="settings-row-label">{t("model.onlyTools")}</span>
-                        <span class="settings-row-desc">{t("model.onlyToolsDesc")}</span>
-                    </div>
-                    <input type="checkbox" bind:checked={showOnlyToolCallingModels} class="toggle toggle-primary toggle-sm shrink-0" />
-                </label>
+            <div class="px-4 py-3">
                 <div class="text-xs text-base-content/80 leading-relaxed bg-base-200 border border-outline-variant/30 p-3 rounded-lg">
                     <strong>{t("model.toolsHelpTitle")}</strong> {t("model.toolsHelp")}
                 </div>
@@ -146,7 +136,13 @@
                 {#each engine.cachedModels as modelId (modelId)}
                     <div class="settings-row">
                         <div class="settings-row-text">
-                            <span class="settings-row-label truncate">{modelId}</span>
+                            <span class="settings-row-label truncate">
+                                {engine.modelLabel(modelId)}
+                                {#if !findModelById(modelId)}
+                                    <span class="badge badge-sm badge-ghost ml-1">{t("catalog.retired")}</span>
+                                {/if}
+                            </span>
+                            <span class="text-xs font-mono text-outline truncate">{modelId}</span>
                             {#if modelId === engine.loadedModel}
                                 <span class="text-xs text-primary">{t("model.loadedInMemory")}</span>
                             {/if}
@@ -181,6 +177,25 @@
                 </div>
                 <p class="text-xs text-outline leading-relaxed">{t("model.gpuHint")}</p>
             </div>
+            <dl class="px-4 py-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+                <dt class="text-outline">{t("model.contextWindowActive")}</dt>
+                <dd class="font-mono text-base-content">{engine.loadedContext || engine.activeContextWindow}</dd>
+                <dt class="text-outline">{t("model.variant")}</dt>
+                <dd class="font-mono text-base-content">{variant.f16 ? "q4f16" : "q4f32"} · {variant.id}</dd>
+                {#if engine.lastContextInfo}
+                    <dt class="text-outline">{t("model.breakdown")}</dt>
+                    <dd class="font-mono text-base-content text-xs">{t("model.breakdownDetail", {
+                        system: engine.lastContextInfo.system,
+                        knowledge: engine.lastContextInfo.knowledge,
+                        history: engine.lastContextInfo.history,
+                        current: engine.lastContextInfo.current,
+                    })}</dd>
+                    {#if engine.lastContextInfo.dropped > 0}
+                        <dt class="text-outline">{t("model.droppedCount", { n: engine.lastContextInfo.dropped })}</dt>
+                        <dd></dd>
+                    {/if}
+                {/if}
+            </dl>
             <details class="px-4 py-3 group/details">
                 <summary class="cursor-pointer settings-row-label flex items-center justify-between gap-2 list-none">
                     <span>{t("model.lastContext")}</span>

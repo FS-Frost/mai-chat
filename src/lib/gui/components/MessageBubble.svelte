@@ -6,6 +6,7 @@
     import type { ChatEngineState } from "$lib/state/chatEngineState.svelte";
     import { t } from "$lib/i18n/index.svelte";
     import { isLegacyHtml, renderMarkdown, toPlainText } from "$lib/markdown";
+    import { splitThinking, stripThinking } from "$lib/context/thinking";
     import InteractiveToolForm from "./InteractiveToolForm.svelte";
 
     let {
@@ -54,12 +55,15 @@
     // This bubble is the reply currently being streamed.
     const streaming = $derived(msg.role === "assistant" && isLast && engine.writtingResponse);
 
-    // Rendered HTML. While streaming, re-render at most once per animation frame (not per token).
+    // Reasoning models put <think>...</think> before the answer: shown collapsed, never copied.
+    const reply = $derived(msg.role === "assistant" ? splitThinking(msg.content) : null);
+
+    // Rendered HTML of the answer. While streaming, re-render at most once per animation frame.
     let renderedHtml = $state("");
     let pendingFrame = 0;
 
     $effect(() => {
-        const content = msg.content;
+        const answer = reply?.answer ?? "";
         if (msg.role !== "assistant" || msg.error) {
             return;
         }
@@ -69,14 +73,14 @@
                 cancelAnimationFrame(pendingFrame);
                 pendingFrame = 0;
             }
-            renderedHtml = renderMarkdown(content);
+            renderedHtml = renderMarkdown(answer);
             return;
         }
 
         if (!pendingFrame) {
             pendingFrame = requestAnimationFrame(() => {
                 pendingFrame = 0;
-                renderedHtml = renderMarkdown(msg.content, { streaming: true });
+                renderedHtml = renderMarkdown(splitThinking(msg.content).answer, { streaming: true });
             });
         }
     });
@@ -116,7 +120,7 @@
         class="msg-action"
         aria-label={copied ? t("message.copied") : t("message.copy")}
         title={copied ? t("message.copied") : t("message.copy")}
-        onclick={() => copyToClipboard(msg.content)}
+        onclick={() => copyToClipboard(stripThinking(msg.content))}
     >
         <i class="fa-solid {copied ? 'fa-check text-success' : 'fa-copy'}" aria-hidden="true"></i>
     </button>
@@ -221,13 +225,30 @@
             {/if}
         </div>
         <div class="chat-bubble bg-base-200 border border-outline-variant/50 text-base-content font-normal max-w-[85%] leading-relaxed rounded-2xl rounded-tl-none {bubbleTextClass}">
-            {#if msg.content}
+            {#if reply?.thinking !== null && reply?.thinking !== undefined}
+                <details class="reasoning mb-2" open={reply.thinkingOpen}>
+                    <summary class="cursor-pointer text-xs font-semibold text-outline flex items-center gap-1.5">
+                        <i class="fa-solid fa-brain" aria-hidden="true"></i>
+                        {reply.thinkingOpen && streaming ? t("message.reasoningLive") : t("message.reasoning")}
+                    </summary>
+                    <p class="reasoning-text mt-1.5 whitespace-pre-wrap break-words text-xs text-base-content/80" class:streaming={reply.thinkingOpen && streaming}>{reply.thinking}</p>
+                </details>
+            {/if}
+
+            {#if reply?.answer}
                 <!-- Clicks only reach real <button>s (code-block Copy), which handle keyboard themselves. -->
                 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
                 <div class="markdown-content break-words" class:streaming onclick={onMarkdownClick}>
                     <!-- renderMarkdown output is sanitized with DOMPurify -->
                     {@html renderedHtml}
                 </div>
+            {/if}
+
+            {#if msg.contextNote && msg.contextNote.dropped > 0}
+                <p class="mt-2 text-xs text-outline flex items-center gap-1.5">
+                    <i class="fa-solid fa-scissors" aria-hidden="true"></i>
+                    {t("context.dropped", { n: msg.contextNote.dropped })}
+                </p>
             {/if}
 
             {#if msg.interactiveForm}

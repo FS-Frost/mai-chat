@@ -3,7 +3,8 @@
     import type { AttachmentsState } from "$lib/state/attachmentsState.svelte";
     import type { SpeechState } from "$lib/state/speechState.svelte";
     import type { SettingsState } from "$lib/state/settingsState.svelte";
-    import { models } from "$lib/models";
+    import type { RagState } from "$lib/state/ragState.svelte";
+    import { modelDisplayName } from "$lib/models";
     import { sizeToString } from "$lib/utils/format";
     import { t } from "$lib/i18n/index.svelte";
 
@@ -14,12 +15,14 @@
         attachments,
         speech,
         settings,
+        rag,
         hasMessages,
     }: {
         engine: ChatEngineState;
         attachments: AttachmentsState;
         speech: SpeechState;
         settings: SettingsState;
+        rag: RagState;
         hasMessages: boolean;
     } = $props();
 
@@ -35,7 +38,7 @@
         busy ? t("input.processing") : engine.inputBlocked ? t("input.unavailable") : t("input.placeholder"),
     );
     const selectedModelSize = $derived(
-        sizeToString(models.find((m) => m.id === settings.settings.selectedModel)?.vramRequiredInMB ?? 0),
+        sizeToString(engine.selectedVariant.vram),
     );
 
     function bindInputEl(node: HTMLTextAreaElement) {
@@ -62,6 +65,66 @@
             engine.promt = (engine.promt ? engine.promt + " " : "") + text;
         });
     }
+
+    // Context usage estimate shown under the bar.
+    const usage = $derived(engine.estimateUsage(engine.promt));
+    const usageRatio = $derived(usage.window > 0 ? usage.used / usage.window : 0);
+
+    // @mentions: typing "@" lists knowledge files; picking one inserts "@path ".
+    let mentionQuery: string | null = $state(null);
+    let mentionIndex = $state(0);
+    const maxMentionResults = 8;
+
+    const mentionResults = $derived.by(() => {
+        if (mentionQuery === null) return [];
+        const query = mentionQuery.toLowerCase();
+        return rag.indexedFiles
+            .map((f) => f.relativePath)
+            .filter((p) => p.toLowerCase().includes(query))
+            .slice(0, maxMentionResults);
+    });
+
+    function updateMention(): void {
+        if (!textareaEl) return;
+        const beforeCaret = engine.promt.slice(0, textareaEl.selectionStart);
+        const match = /(?:^|\s)@([^\s@]*)$/.exec(beforeCaret);
+        mentionQuery = match ? match[1] : null;
+        mentionIndex = 0;
+    }
+
+    function insertMention(path: string): void {
+        if (!textareaEl) return;
+        const caret = textareaEl.selectionStart;
+        const before = engine.promt.slice(0, caret).replace(/@([^\s@]*)$/, `@${path} `);
+        engine.promt = before + engine.promt.slice(caret);
+        mentionQuery = null;
+        requestAnimationFrame(() => {
+            textareaEl?.focus();
+            textareaEl?.setSelectionRange(before.length, before.length);
+        });
+    }
+
+    function onTextareaKeydown(e: KeyboardEvent): void {
+        if (mentionQuery !== null && mentionResults.length > 0) {
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                const delta = e.key === "ArrowDown" ? 1 : -1;
+                mentionIndex = (mentionIndex + delta + mentionResults.length) % mentionResults.length;
+                return;
+            }
+            if (e.key === "Enter" || e.key === "Tab") {
+                e.preventDefault();
+                insertMention(mentionResults[mentionIndex]);
+                return;
+            }
+        }
+        if (mentionQuery !== null && e.key === "Escape") {
+            e.preventDefault();
+            mentionQuery = null;
+            return;
+        }
+        engine.handlePromtKeyDown(e);
+    }
 </script>
 
 <footer
@@ -73,7 +136,7 @@
             <div class="flex flex-wrap items-center justify-between gap-2 mb-2 px-3 py-2 rounded-xl bg-info/10 border border-info/40 text-sm" role="status">
                 <span class="text-base-content/90">
                     <i class="fa-solid fa-cloud-arrow-down text-info mr-1" aria-hidden="true"></i>
-                    {t("welcome.inlineNotice", { model: settings.settings.selectedModel, size: selectedModelSize })}
+                    {t("welcome.inlineNotice", { model: modelDisplayName(engine.selectedEntry), size: selectedModelSize })}
                 </span>
                 <button type="button" class="btn btn-primary btn-xs" onclick={() => engine.loadModel()}>
                     {t("welcome.inlineDownload")}
@@ -127,11 +190,43 @@
                 <i class="fa-solid fa-microphone text-sm" aria-hidden="true"></i>
             </button>
 
+            {#if mentionQuery !== null}
+                <div
+                    id="mention-list"
+                    class="absolute bottom-full left-0 right-0 mb-2 rounded-xl border border-outline-variant/60 bg-base-100 shadow-lg overflow-hidden z-20"
+                >
+                    <p class="px-3 pt-2 pb-1 text-xs font-semibold uppercase tracking-wider text-outline">{t("mention.title")}</p>
+                    {#if mentionResults.length === 0}
+                        <p class="px-3 pb-2 text-sm text-outline">{t("mention.empty")}</p>
+                    {:else}
+                        <ul role="listbox" aria-label={t("mention.title")}>
+                            {#each mentionResults as path, i (path)}
+                                <li
+                                    id="mention-{i}"
+                                    role="option"
+                                    aria-selected={i === mentionIndex}
+                                    class="px-3 py-1.5 text-sm font-mono truncate cursor-pointer {i === mentionIndex ? 'bg-primary/15' : 'hover:bg-base-300/40'}"
+                                    onmousedown={(e) => { e.preventDefault(); insertMention(path); }}
+                                >
+                                    {path}
+                                </li>
+                            {/each}
+                        </ul>
+                    {/if}
+                </div>
+            {/if}
+
             <textarea
                 use:bindInputEl
                 bind:this={textareaEl}
                 bind:value={engine.promt}
-                onkeydown={(e) => engine.handlePromtKeyDown(e)}
+                onkeydown={onTextareaKeydown}
+                oninput={updateMention}
+                onclick={updateMention}
+                onblur={() => (mentionQuery = null)}
+                aria-controls={mentionQuery !== null ? "mention-list" : undefined}
+                aria-autocomplete="list"
+                aria-activedescendant={mentionQuery !== null && mentionResults.length > 0 ? `mention-${mentionIndex}` : undefined}
                 {placeholder}
                 aria-label={t("input.label")}
                 disabled={disabled}
@@ -164,8 +259,16 @@
             {/if}
         </div>
 
-        <p class="text-xs text-center text-outline mt-2 leading-snug">
-            {t("input.footer")}
-        </p>
+        <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mt-2 text-xs leading-snug">
+            <span class="text-outline">{t("input.footer")}</span>
+            <span
+                class="font-mono {usageRatio > 0.85 || usage.trimmed ? 'text-warning' : 'text-outline'}"
+                title={t("context.title")}
+            >
+                {usage.trimmed
+                    ? t("context.usageTrimmed", { used: usage.used, window: usage.window })
+                    : t("context.usage", { used: usage.used, window: usage.window })}
+            </span>
+        </div>
     </div>
 </footer>

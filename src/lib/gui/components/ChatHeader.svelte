@@ -1,6 +1,7 @@
 <script lang="ts">
     import type { ChatEngineState } from "$lib/state/chatEngineState.svelte";
     import type { SettingsState } from "$lib/state/settingsState.svelte";
+    import { modelDisplayName } from "$lib/models";
     import { t } from "$lib/i18n/index.svelte";
 
     let {
@@ -21,7 +22,7 @@
         onClearChat: () => void;
     } = $props();
 
-    const modelLabel = $derived(engine.loadedModel || settings.settings.selectedModel);
+    const modelLabel = $derived(engine.loadedModel ? engine.modelLabel(engine.loadedModel) : modelDisplayName(engine.selectedEntry));
 </script>
 
 <header

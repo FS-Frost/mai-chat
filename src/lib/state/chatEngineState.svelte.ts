@@ -1,9 +1,12 @@
 import type * as WebLLMType from "@mlc-ai/web-llm";
 import { tick } from "svelte";
 import { getTools, type ChatMessage } from "$lib/types/chat";
-import { InitProgress, modelSupportsTools } from "$lib/types/settings";
-import { capText } from "$lib/utils/format";
-import { models } from "$lib/models";
+import { InitProgress } from "$lib/types/settings";
+import { defaultModelKey, effectiveContextWindow, findModel, findModelById, modelDisplayName, resolveVariant, type ModelEntry } from "$lib/models";
+import { buildKnowledgeContext, type KnowledgeContext, type KnowledgeFile } from "$lib/context/knowledge";
+import { fitHistory } from "$lib/context/history";
+import { stripThinking } from "$lib/context/thinking";
+import { estimateTokens, MESSAGE_OVERHEAD_TOKENS, REPLY_RESERVE_TOKENS } from "$lib/context/tokens";
 import type { ChatSessionsState } from "./chatSessionsState.svelte";
 import type { SettingsState } from "./settingsState.svelte";
 import type { AttachmentsState } from "./attachmentsState.svelte";
@@ -24,10 +27,42 @@ export class ChatEngineState {
     gpuInfo: { vendor: string; architecture: string; description: string } | "none" | null = $state(null);
     // Diagnostics: exactly what the last request sent to the model.
     lastRequest: { at: number; model: string; messages: WebLLMType.ChatCompletionMessageParam[] } | null = $state(null);
+    // Diagnostics: token breakdown of the last request (estimates).
+    lastContextInfo: {
+        window: number; f16: boolean; system: number; knowledge: number; history: number; current: number; dropped: number;
+    } | null = $state(null);
+    // GPU supports the `shader-f16` feature (null = not detected yet).
+    supportsF16: boolean | null = $state(null);
+    // Context window the loaded engine was created with.
+    loadedContext: number = $state(0);
+
+    // Catalog entry for the selected model (falls back to the default if the key is unknown).
+    get selectedEntry(): ModelEntry {
+        return findModel(this.settingsState.settings.selectedModel) ?? findModel(defaultModelKey)!;
+    }
+
+    get selectedVariant(): { id: string; f16: boolean; vram: number } {
+        return resolveVariant(this.selectedEntry, this.supportsF16);
+    }
+
+    // web-llm id that will be loaded for the selected model.
+    get selectedModelId(): string {
+        return this.selectedVariant.id;
+    }
+
+    get activeContextWindow(): number {
+        return effectiveContextWindow(this.selectedEntry, this.settingsState.settings.contextWindow);
+    }
+
+    // Display name for any web-llm id (catalog name, or the raw id for retired models).
+    modelLabel(id: string): string {
+        const entry = findModelById(id);
+        return entry ? modelDisplayName(entry) : id;
+    }
 
     // The selected model can be used without a download (already in memory or in the browser cache).
     get selectedModelReady(): boolean {
-        const selected = this.settingsState.settings.selectedModel;
+        const selected = this.selectedModelId;
         return this.loadedModel === selected || this.cachedModels.includes(selected);
     }
 
@@ -193,6 +228,8 @@ export class ChatEngineState {
                 return;
             }
             const info = adapter.info ?? (await adapter.requestAdapterInfo?.()) ?? {};
+            // Picks the q4f16 or q4f32 variant of each model.
+            this.supportsF16 = adapter.features?.has?.("shader-f16") ?? null;
             this.gpuInfo = {
                 vendor: info.vendor ?? "",
                 architecture: info.architecture ?? "",
@@ -211,14 +248,15 @@ export class ChatEngineState {
     private recordRequest(messages: WebLLMType.ChatCompletionMessageParam[]): void {
         this.lastRequest = {
             at: Date.now(),
-            model: this.settingsState.settings.selectedModel,
-            messages: structuredClone(messages),
+            model: this.loadedModel,
+            // JSON round-trip: the messages may be Svelte state proxies (structuredClone rejects those).
+            messages: JSON.parse(JSON.stringify(messages)),
         };
         console.debug("[mai] context sent to the model", this.lastRequest);
     }
 
     handleSelectedModelUpdated(): void {
-        console.log(`Model: ${this.settingsState.settings.selectedModel}`);
+        console.log(`Model: ${this.selectedModelId}`);
         this.errorMessage = "";
         this.infoMessage = t("engine.modelChanged");
     }
@@ -231,9 +269,14 @@ export class ChatEngineState {
 
     async loadModel(): Promise<void> {
         try {
-            const selectedModel = this.settingsState.settings.selectedModel;
-            console.log(`Model: ${selectedModel}`);
-            if (selectedModel === this.loadedModel) {
+            // Resolve the f16/f32 variant first: it depends on the GPU's features.
+            if (this.supportsF16 === null) {
+                await this.detectGpuInfo();
+            }
+            const selectedModel = this.selectedModelId;
+            const contextWindow = this.activeContextWindow;
+            console.log(`Model: ${selectedModel} @ ${contextWindow} tokens`);
+            if (selectedModel === this.loadedModel && contextWindow === this.loadedContext) {
                 console.log("Model already loaded");
                 return;
             }
@@ -262,7 +305,7 @@ export class ChatEngineState {
                 this.downloadProgress = Math.round(parseResult.data.progress * 100);
             };
 
-            this.infoMessage = t("banner.loading", { model: selectedModel });
+            this.infoMessage = t("banner.loading", { model: this.modelLabel(selectedModel) });
             // Free the previous model's VRAM before loading another one.
             if (this.engine) {
                 try {
@@ -273,13 +316,18 @@ export class ChatEngineState {
                 }
                 this.engine = undefined;
                 this.loadedModel = "";
+                this.loadedContext = 0;
             }
 
             const cacheBackend = this.settingsState.settings.useIndexedDBCache ? "indexeddb" : "cache";
-            this.engine = await this.webllm!.CreateMLCEngine(selectedModel, {
-                appConfig: this.appConfigFor(cacheBackend),
-                initProgressCallback,
-            });
+            this.engine = await this.webllm!.CreateMLCEngine(
+                selectedModel,
+                { appConfig: this.appConfigFor(cacheBackend), initProgressCallback },
+                // Note: prefill_chunk_size can't be overridden here; web-llm takes it from the
+                // compiled model metadata (2048 for most models).
+                { context_window_size: contextWindow },
+            );
+            this.loadedContext = contextWindow;
 
             this.infoMessage = "";
             this.downloadProgress = 0;
@@ -354,7 +402,7 @@ export class ChatEngineState {
         messagesToProcess: WebLLMType.ChatCompletionMessageParam[],
         onToolCallsCaptured?: (tcs: any[]) => void
     ): Promise<string> {
-        const useTools = modelSupportsTools(this.settingsState.settings.selectedModel);
+        const useTools = this.selectedEntry.category === "tools";
         this.recordRequest(messagesToProcess);
         const reply = await this.engine!.chat.completions.create({
             stream: false,
@@ -384,7 +432,7 @@ export class ChatEngineState {
         let firstTokenTime: number | null = null;
         let tokenCount = 0;
 
-        const useTools = modelSupportsTools(this.settingsState.settings.selectedModel);
+        const useTools = this.selectedEntry.category === "tools";
         this.recordRequest(messagesToProcess);
         const chunks = await this.engine!.chat.completions.create({
             messages: messagesToProcess,
@@ -458,39 +506,107 @@ export class ChatEngineState {
         return fullReplyContent;
     }
 
-    private buildMessagesToProcess(systemMessageContent: string, extraUserMessage?: ChatMessage): WebLLMType.ChatCompletionMessageParam[] {
-        const mapped = this.sessions.messages.filter(m => !m.error).map(m => {
-            if (m.role === "tool") {
-                return {
-                    role: "tool",
-                    tool_call_id: m.tool_call_id,
-                    name: m.name,
-                    content: m.content
-                } as WebLLMType.ChatCompletionMessageParam;
-            } else if (m.role === "assistant" && m.tool_calls) {
-                return {
-                    role: "assistant",
-                    content: m.content || null,
-                    tool_calls: m.tool_calls
-                } as WebLLMType.ChatCompletionMessageParam;
-            } else {
-                return {
-                    role: m.role,
-                    content: toApiContent(m)
-                } as WebLLMType.ChatCompletionMessageParam;
-            }
-        });
-
-        const messagesToProcess: WebLLMType.ChatCompletionMessageParam[] = [
-            { role: "system", content: systemMessageContent },
-            ...mapped,
-        ];
-
-        if (extraUserMessage) {
-            messagesToProcess.push({ role: "user", content: toApiContent(extraUserMessage) });
+    private toApiMessage(m: ChatMessage): WebLLMType.ChatCompletionMessageParam {
+        if (m.role === "tool") {
+            return { role: "tool", tool_call_id: m.tool_call_id, name: m.name, content: m.content } as WebLLMType.ChatCompletionMessageParam;
         }
+        if (m.role === "assistant") {
+            // Reasoning (<think>) is never sent back to the model.
+            const content = stripThinking(m.content);
+            return (m.tool_calls
+                ? { role: "assistant", content: content || null, tool_calls: m.tool_calls }
+                : { role: "assistant", content }) as WebLLMType.ChatCompletionMessageParam;
+        }
+        return { role: m.role, content: toApiContent(m) } as WebLLMType.ChatCompletionMessageParam;
+    }
 
-        return messagesToProcess;
+    private static apiTokens(m: WebLLMType.ChatCompletionMessageParam): number {
+        const content = typeof m.content === "string" ? m.content : JSON.stringify(m.content ?? "");
+        const toolCalls = "tool_calls" in m && m.tool_calls ? JSON.stringify(m.tool_calls) : "";
+        return estimateTokens(content + toolCalls) + MESSAGE_OVERHEAD_TOKENS;
+    }
+
+    // Builds the request so it never exceeds the context window:
+    //   window = reply reserve + system prompt + knowledge + history + current message.
+    // Knowledge gets what's left after reserving up to 40% for history; history keeps the most
+    // recent turns that fit (oldest dropped first).
+    private buildRequest(
+        knowledgeFiles: KnowledgeFile[],
+        query: string,
+        currentUser?: ChatMessage,
+    ): { messages: WebLLMType.ChatCompletionMessageParam[]; knowledge: KnowledgeContext; dropped: number } {
+        const window = this.loadedContext || this.activeContextWindow;
+        const systemPrompt = this.settingsState.effectiveSystemPrompt;
+        const history = this.sessions.messages.filter((m) => !m.error).map((m) => this.toApiMessage(m));
+        const current = currentUser ? this.toApiMessage(currentUser) : null;
+
+        const systemTokens = estimateTokens(systemPrompt) + MESSAGE_OVERHEAD_TOKENS;
+        const currentTokens = current ? ChatEngineState.apiTokens(current) : 0;
+        const historyTokens = history.reduce((sum, m) => sum + ChatEngineState.apiTokens(m), 0);
+        const available = Math.max(0, window - REPLY_RESERVE_TOKENS - systemTokens - currentTokens);
+
+        const header = `\n\n${t("llm.ragHeader")}\n`;
+        const knowledgeBudget = knowledgeFiles.length > 0
+            ? available - Math.min(historyTokens, Math.floor(available * 0.4)) - estimateTokens(header)
+            : 0;
+        const knowledge = buildKnowledgeContext(knowledgeFiles, query, knowledgeBudget);
+        const system = knowledge.text ? `${systemPrompt}${header}${knowledge.text}` : systemPrompt;
+        const knowledgeTokens = knowledge.text ? knowledge.tokens + estimateTokens(header) : 0;
+
+        const fitted = fitHistory(history, ChatEngineState.apiTokens, available - knowledgeTokens);
+        const keptTokens = fitted.kept.reduce((sum, m) => sum + ChatEngineState.apiTokens(m), 0);
+
+        this.lastContextInfo = {
+            window,
+            f16: this.selectedVariant.f16,
+            system: systemTokens,
+            knowledge: knowledgeTokens,
+            history: keptTokens,
+            current: currentTokens,
+            dropped: fitted.dropped,
+        };
+
+        const messages: WebLLMType.ChatCompletionMessageParam[] = [
+            { role: "system", content: system },
+            ...fitted.kept,
+            ...(current ? [current] : []),
+        ];
+        return { messages, knowledge, dropped: fitted.dropped };
+    }
+
+    // Reads the selected knowledge files (from picked files or a linked folder).
+    private async readKnowledgeFiles(): Promise<KnowledgeFile[]> {
+        const files: KnowledgeFile[] = [];
+        for (const file of this.rag.indexedFiles) {
+            if (!file.selected) continue;
+            try {
+                let text = "";
+                if (file.fileObj) {
+                    text = await file.fileObj.text();
+                } else if (file.handle) {
+                    text = await (await file.handle.getFile()).text();
+                }
+                files.push({ path: file.relativePath, text });
+            } catch (fileErr) {
+                console.error(`Error reading ${file.relativePath}`, fileErr);
+            }
+        }
+        return files;
+    }
+
+    // Rough usage for the input counter (knowledge relevance is only known at send time,
+    // so this counts the tree and @mentioned files).
+    estimateUsage(prompt: string): { used: number; window: number; trimmed: boolean } {
+        const window = this.loadedContext || this.activeContextWindow;
+        const system = estimateTokens(this.settingsState.effectiveSystemPrompt) + MESSAGE_OVERHEAD_TOKENS;
+        const current = estimateTokens(prompt + this.attachments.pendingAttachments.map((a) => a.text).join("")) + MESSAGE_OVERHEAD_TOKENS;
+        const selected = this.rag.indexedFiles.filter((f) => f.selected);
+        const tree = selected.length > 0 ? estimateTokens(selected.map((f) => `- ${f.relativePath}\n`).join("")) + 40 : 0;
+        const history = this.sessions.messages
+            .filter((m) => !m.error)
+            .reduce((sum, m) => sum + ChatEngineState.apiTokens(this.toApiMessage(m)), 0);
+        const room = Math.max(0, window - REPLY_RESERVE_TOKENS - system - current - tree);
+        return { used: system + current + tree + Math.min(history, room), window, trimmed: history > room };
     }
 
     private applyInteractiveForm(msgIndex: number, capturedToolCalls: any[]): void {
@@ -524,52 +640,25 @@ export class ChatEngineState {
 
         await this.loadModel();
         // loadModel reports its own failure through errorMessage; don't send to a missing engine.
-        if (this.loadedModel !== this.settingsState.settings.selectedModel) return;
+        if (this.loadedModel !== this.selectedModelId) return;
         this.thinking = true;
         this.stopStreaming = false;
 
         try {
             const settings = this.settingsState.settings;
-
-            // Read selected local text files for RAG injection
-            let contextText = "";
-            for (const file of this.rag.indexedFiles) {
-                if (file.selected) {
-                    try {
-                        let text = "";
-                        if (file.fileObj) {
-                            text = await file.fileObj.text();
-                        } else if (file.handle) {
-                            const fileData = await file.handle.getFile();
-                            text = await fileData.text();
-                        }
-                        contextText += `\n${t("llm.ragFile", { path: file.relativePath })}\n${capText(text, file.relativePath)}\n`;
-                    } catch (fileErr) {
-                        console.error(`Error reading ${file.relativePath}`, fileErr);
-                    }
-                }
-            }
-
-            const systemPrompt = this.settingsState.effectiveSystemPrompt;
-            const systemMessageContentWithContext = contextText
-                ? `${systemPrompt}\n\n${t("llm.ragHeader")}\n${contextText}\n`
-                : systemPrompt;
-
+            const knowledgeFiles = await this.readKnowledgeFiles();
             const attachmentsForMessage = this.attachments.take();
 
             const userMessage: ChatMessage = {
                 role: "user",
                 content: this.promt,
-                ragContext: contextText
-                    ? {
-                        files: this.rag.indexedFiles.filter(f => f.selected).map(f => f.relativePath),
-                        text: contextText,
-                    }
-                    : undefined,
                 attachments: attachmentsForMessage.length > 0 ? attachmentsForMessage : undefined,
             };
 
-            const messagesToProcess = this.buildMessagesToProcess(systemMessageContentWithContext, userMessage);
+            const { messages: messagesToProcess, knowledge, dropped } = this.buildRequest(knowledgeFiles, this.promt, userMessage);
+            if (knowledge.text) {
+                userMessage.ragContext = { files: knowledge.includedPaths, text: knowledge.text };
+            }
 
             this.promt = "";
 
@@ -579,6 +668,7 @@ export class ChatEngineState {
                 {
                     role: "assistant",
                     content: "",
+                    ...(dropped > 0 ? { contextNote: { dropped } } : {}),
                 },
             ];
 
@@ -634,7 +724,9 @@ export class ChatEngineState {
 
         try {
             const settings = this.settingsState.settings;
-            const messagesToProcess = this.buildMessagesToProcess(this.settingsState.effectiveSystemPrompt);
+            // Same knowledge selection as the user turn that triggered the tool call.
+            const lastUser = [...this.sessions.messages].reverse().find((m) => m.role === "user");
+            const { messages: messagesToProcess } = this.buildRequest(await this.readKnowledgeFiles(), lastUser?.content ?? "");
 
             this.sessions.messages = [
                 ...this.sessions.messages,
@@ -753,22 +845,24 @@ export class ChatEngineState {
         return { ...this.webllm!.prebuiltAppConfig, cacheBackend };
     }
 
+    // Checks every model web-llm knows (not just the catalog), so downloads of models retired
+    // from the catalog stay visible and can be deleted.
     async refreshCachedModels(): Promise<void> {
         await this.preloadWebllm();
-        const cached: string[] = [];
-        for (const { id } of models) {
+        const ids = this.webllm!.prebuiltAppConfig.model_list.map((m) => m.model_id);
+        const results = await Promise.all(ids.map(async (id) => {
             for (const cacheBackend of ChatEngineState.cacheBackends) {
                 try {
                     if (await this.webllm!.hasModelInCache(id, this.appConfigFor(cacheBackend))) {
-                        cached.push(id);
-                        break;
+                        return id;
                     }
                 } catch (error) {
                     console.warn(`hasModelInCache failed for ${id}`, error);
                 }
             }
-        }
-        this.cachedModels = cached;
+            return null;
+        }));
+        this.cachedModels = results.filter((id): id is string => id !== null);
         this.cacheChecked = true;
     }
 
@@ -785,6 +879,7 @@ export class ChatEngineState {
                 await this.engine?.unload();
                 this.engine = undefined;
                 this.loadedModel = "";
+                this.loadedContext = 0;
             }
 
             for (const cacheBackend of ChatEngineState.cacheBackends) {

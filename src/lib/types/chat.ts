@@ -17,6 +17,8 @@ export interface ChatMessage {
         submitted: boolean;
         answer: any;
     };
+    // Older turns left out of this request because they no longer fit in the context window.
+    contextNote?: { dropped: number };
     stats?: {
         ttftMs: number;
         tokensPerSec: string;

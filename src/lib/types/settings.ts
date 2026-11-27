@@ -1,10 +1,5 @@
-import { models } from "$lib/models";
+import { contextWindowOptions, defaultContextWindow, defaultModelKey } from "$lib/models";
 import { z } from "zod";
-
-export function modelSupportsTools(modelId: string): boolean {
-    const found = models.find(m => m.id === modelId);
-    return found ? !!(found as any).supportsToolCalling : false;
-}
 
 export const InitProgress = z.object({
     progress: z.number().default(0),
@@ -14,7 +9,8 @@ export const InitProgress = z.object({
 
 export type InitProgress = z.infer<typeof InitProgress>;
 
-export const defaultModel: string = "Qwen2.5-0.5B-Instruct-q4f16_1-MLC";
+// Catalog key (see src/lib/models.ts), not a raw web-llm id.
+export const defaultModel: string = defaultModelKey;
 
 export const defaultAccentColor: string = "#3a67ee";
 
@@ -28,9 +24,16 @@ export type ThemePreference = z.infer<typeof ThemePreference>;
 
 export const LanguagePreference = z.enum(["system", "en", "es"]);
 
+const ContextWindow = z
+    .number()
+    .refine((n) => (contextWindowOptions as readonly number[]).includes(n))
+    .catch(defaultContextWindow);
+
 export const Settings = z.object({
-    lowResources: z.boolean().default(true),
+    // Catalog key; older saves held a web-llm id and are migrated in SettingsState.load.
     selectedModel: z.string().default(defaultModel),
+    // Requested window in tokens; the engine caps it at the model's maxContext.
+    contextWindow: ContextWindow.default(defaultContextWindow),
     // "" means: use the default prompt of the active language (see effectiveSystemPrompt).
     systemMessageContent: z.string().default(""),
     theme: ThemePreference.default("system"),
@@ -52,10 +55,10 @@ export type Settings = z.infer<typeof Settings>;
 
 export const defaultSettings: Settings = {
     selectedModel: defaultModel,
+    contextWindow: defaultContextWindow,
     systemMessageContent: "",
     theme: "system",
     language: "system",
-    lowResources: true,
     animationsEnabled: true,
     animeModeEnabled: false,
     streamResponses: true,
