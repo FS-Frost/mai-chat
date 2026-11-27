@@ -21,6 +21,7 @@ Chat con LLMs que corren 100% en el navegador (WebGPU) con `@mlc-ai/web-llm`. Sv
 - "respuesta" → `ChatMessage.content` de un mensaje `assistant`: Markdown original (las respuestas antiguas pueden ser HTML ya renderizado).
 - "render de Markdown" → `renderMarkdown(md, { streaming })` en `src/lib/markdown/`: marked + highlight.js + DOMPurify; con `streaming` cierra temporalmente la sintaxis abierta solo para mostrar.
 - "conversación" → `ChatSession` en `localStorage["maichat.sessions"]`.
+- "diagnóstico" → Ajustes → Modelo → Diagnóstico: GPU en uso (`ChatEngineState.gpuInfo`) y último contexto enviado (`ChatEngineState.lastRequest`, también en consola como `[mai] context sent to the model`).
 
 ## Reglas
 
@@ -37,6 +38,8 @@ Chat con LLMs que corren 100% en el navegador (WebGPU) con `@mlc-ai/web-llm`. Sv
 - No reactivar los temas built-in de daisyUI (`themes: false` en `styles.css`): su `light` pisa al tema propio.
 - Estilos de elementos (`h1`, `a`, `button`...) van en `@layer base`; fuera de una capa le ganan a las utilidades de Tailwind.
 - El script inline de `src/app.html` aplica tema e idioma antes del primer pintado; mantenerlo en sincronía con `SettingsState.applyTheme` y `applyLanguagePreference`.
+- Cada `id` de `src/lib/models.ts` debe existir en `prebuiltAppConfig.model_list` de la versión instalada de web-llm; al actualizar web-llm, revisar el catálogo. Un `selectedModel` guardado que ya no existe vuelve a `defaultModel` al cargar.
+- La app no puede elegir la GPU: web-llm ya pide `high-performance`, pero en Windows el navegador usa la GPU que le asigna el sistema (Configuración → Sistema → Pantalla → Gráficos).
 - `static/worker.js` solo puede borrar cachés con prefijo `pwa-app-cache`; los `webllm/*` contienen los modelos descargados.
 - Migraciones de datos guardados viven en la carga (`SettingsState.load`, `ChatSessionsState.loadSessionsAndHistory`); los literales en español que reconocen (títulos y prefijos de error antiguos) no se traducen.
 

@@ -32,6 +32,26 @@
 
     $effect(() => {
         engine.refreshCachedModels().finally(() => (checkingCache = false));
+        engine.detectGpuInfo();
+    });
+
+    const gpuLabel = $derived.by(() => {
+        const gpu = engine.gpuInfo;
+        if (gpu === null) return t("model.gpuChecking");
+        if (gpu === "none") return t("model.gpuNone");
+        const parts = [gpu.vendor.toUpperCase(), gpu.architecture, gpu.description].filter(Boolean);
+        return parts.length > 0 ? parts.join(" · ") : t("model.gpuUnknown");
+    });
+
+    function messageText(content: unknown): string {
+        return typeof content === "string" ? content : JSON.stringify(content, null, 2);
+    }
+
+    const lastRequestSummary = $derived.by(() => {
+        const request = engine.lastRequest;
+        if (!request) return "";
+        const chars = request.messages.reduce((sum, m) => sum + messageText(m.content ?? "").length, 0);
+        return t("model.lastContextSummary", { n: request.messages.length, chars, model: request.model });
     });
 
     async function deleteCachedModel(modelId: string): Promise<void> {
@@ -148,6 +168,42 @@
                     </div>
                 {/each}
             {/if}
+        </div>
+    </section>
+
+    <section class="space-y-3" aria-labelledby="diagnostics-section">
+        <h3 id="diagnostics-section" class="settings-section-title">{t("model.diagnostics")}</h3>
+        <div class="divide-y divide-outline-variant/20 rounded-2xl glass-card">
+            <div class="px-4 py-3 space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="settings-row-label">{t("model.gpu")}</span>
+                    <span class="font-mono text-sm text-base-content break-all" aria-live="polite">{gpuLabel}</span>
+                </div>
+                <p class="text-xs text-outline leading-relaxed">{t("model.gpuHint")}</p>
+            </div>
+            <details class="px-4 py-3 group/details">
+                <summary class="cursor-pointer settings-row-label flex items-center justify-between gap-2 list-none">
+                    <span>{t("model.lastContext")}</span>
+                    <i class="fa-solid fa-chevron-down text-xs text-outline transition-transform group-open/details:rotate-180" aria-hidden="true"></i>
+                </summary>
+                <div class="mt-3 space-y-2">
+                    {#if engine.lastRequest}
+                        <p class="text-xs text-outline font-mono break-all">{lastRequestSummary}</p>
+                        <!-- Focusable so keyboard users can scroll it -->
+                        <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+                        <ol class="space-y-2 max-h-80 overflow-y-auto" tabindex="0" aria-label={t("model.lastContext")}>
+                            {#each engine.lastRequest.messages as m, i (i)}
+                                <li class="rounded-lg border border-outline-variant/40 bg-base-200 p-2">
+                                    <span class="text-xs font-semibold font-mono text-base-content/80">{i + 1}. {m.role}</span>
+                                    <pre class="mt-1 text-xs font-mono whitespace-pre-wrap break-words text-base-content/90">{messageText(m.content ?? "")}</pre>
+                                </li>
+                            {/each}
+                        </ol>
+                    {:else}
+                        <p class="text-sm text-outline">{t("model.lastContextEmpty")}</p>
+                    {/if}
+                </div>
+            </details>
         </div>
     </section>
 

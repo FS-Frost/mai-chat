@@ -20,6 +20,10 @@ export class ChatEngineState {
     deletingModel: string = $state("");
     // null = not checked yet.
     webgpuSupported: boolean | null = $state(null);
+    // GPU the browser hands to WebGPU (null = not checked yet, "none" = no adapter available).
+    gpuInfo: { vendor: string; architecture: string; description: string } | "none" | null = $state(null);
+    // Diagnostics: exactly what the last request sent to the model.
+    lastRequest: { at: number; model: string; messages: WebLLMType.ChatCompletionMessageParam[] } | null = $state(null);
 
     // The selected model can be used without a download (already in memory or in the browser cache).
     get selectedModelReady(): boolean {
@@ -85,6 +89,11 @@ export class ChatEngineState {
         if (contextMatch) {
             const [, numPromptTokens, contextWindowSize] = contextMatch;
             return t("engine.contextTooLarge", { ctx: contextWindowSize, needed: numPromptTokens });
+        }
+
+        if (this.isNoAdapterError(rawMessage)) {
+            this.loadedModel = "";
+            return t("engine.noAdapter");
         }
 
         if (this.isDeviceLostError(rawMessage)) {
@@ -170,6 +179,44 @@ export class ChatEngineState {
         this.webgpuSupported = typeof navigator !== "undefined" && "gpu" in navigator;
     }
 
+    // Same request web-llm makes (high-performance), so this reports the GPU the model will use.
+    async detectGpuInfo(): Promise<void> {
+        if (typeof navigator === "undefined" || !("gpu" in navigator)) {
+            this.gpuInfo = "none";
+            return;
+        }
+        try {
+            const gpu = (navigator as any).gpu;
+            const adapter = await gpu.requestAdapter({ powerPreference: "high-performance" });
+            if (!adapter) {
+                this.gpuInfo = "none";
+                return;
+            }
+            const info = adapter.info ?? (await adapter.requestAdapterInfo?.()) ?? {};
+            this.gpuInfo = {
+                vendor: info.vendor ?? "",
+                architecture: info.architecture ?? "",
+                description: info.description ?? "",
+            };
+        } catch (error) {
+            console.warn("Failed to read GPU adapter info", error);
+            this.gpuInfo = "none";
+        }
+    }
+
+    private isNoAdapterError(rawMessage: string): boolean {
+        return rawMessage.includes("Unable to find a compatible GPU");
+    }
+
+    private recordRequest(messages: WebLLMType.ChatCompletionMessageParam[]): void {
+        this.lastRequest = {
+            at: Date.now(),
+            model: this.settingsState.settings.selectedModel,
+            messages: structuredClone(messages),
+        };
+        console.debug("[mai] context sent to the model", this.lastRequest);
+    }
+
     handleSelectedModelUpdated(): void {
         console.log(`Model: ${this.settingsState.settings.selectedModel}`);
         this.errorMessage = "";
@@ -244,9 +291,12 @@ export class ChatEngineState {
             this.startThinkingTicker();
         } catch (error) {
             const rawMessage = error instanceof Error ? error.message : String(error);
-            const msg = this.isDeviceLostError(rawMessage)
-                ? t("engine.deviceLostOnLoad")
-                : t("engine.loadError", { msg: rawMessage });
+            const msg = this.isNoAdapterError(rawMessage)
+                ? t("engine.noAdapter")
+                : this.isDeviceLostError(rawMessage)
+                    ? t("engine.deviceLostOnLoad")
+                    : t("engine.loadError", { msg: rawMessage });
+            void this.detectGpuInfo();
             console.error(msg, error);
             this.errorMessage = msg;
             this.loadingModel = false;
@@ -305,6 +355,7 @@ export class ChatEngineState {
         onToolCallsCaptured?: (tcs: any[]) => void
     ): Promise<string> {
         const useTools = modelSupportsTools(this.settingsState.settings.selectedModel);
+        this.recordRequest(messagesToProcess);
         const reply = await this.engine!.chat.completions.create({
             stream: false,
             messages: messagesToProcess,
@@ -334,6 +385,7 @@ export class ChatEngineState {
         let tokenCount = 0;
 
         const useTools = modelSupportsTools(this.settingsState.settings.selectedModel);
+        this.recordRequest(messagesToProcess);
         const chunks = await this.engine!.chat.completions.create({
             messages: messagesToProcess,
             temperature: 0.7,

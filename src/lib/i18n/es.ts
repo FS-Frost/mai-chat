@@ -98,9 +98,11 @@ export const es = {
     "engine.contextTooLarge":
         "El mensaje es demasiado grande para el modelo actual (contexto de {ctx} tokens, se necesitan {needed}). Prueba: quitar el adjunto o el contexto de conocimiento, acortar el mensaje, o elegir un modelo con más contexto en Ajustes.",
     "engine.deviceLost":
-        "Se perdió la conexión con la GPU (memoria insuficiente o el navegador reinició el dispositivo). El modelo se volverá a cargar en tu próximo mensaje; si vuelve a pasar, prueba un modelo más liviano en Ajustes.",
+        "Se perdió la conexión con la GPU (memoria insuficiente o el navegador reinició el dispositivo). El modelo se volverá a cargar en tu próximo mensaje. Si vuelve a pasar, prueba un modelo más liviano o, si tu equipo tiene GPU dedicada, asígnala al navegador (Ajustes → Modelo → Diagnóstico).",
     "engine.deviceLostOnLoad":
         "El controlador de video perdió la GPU y no pudo iniciar el modelo (falla de driver, sobrecarga o falta de VRAM). Prueba: recargar la página, cerrar otras apps o pestañas que usen la GPU, o actualizar el driver de video.",
+    "engine.noAdapter":
+        "El navegador no entregó ninguna GPU. Si antes falló la GPU, el navegador suele bloquear WebGPU hasta reiniciarse: ciérralo por completo (todas las ventanas) y vuelve a abrirlo. Si sigue pasando, revisa en Windows → Configuración → Sistema → Pantalla → Gráficos que tu navegador use la GPU de alto rendimiento.",
     "engine.processError": "Error al procesar la solicitud: {msg}",
     "engine.loadError": "Error al iniciar el modelo: {msg}",
 
@@ -164,6 +166,15 @@ export const es = {
         "¿Eliminar {model} del navegador? Se liberará la memoria y se borrarán sus archivos descargados. Volverá a descargarse si lo usas de nuevo.",
     "model.deleteTitle": "Eliminar modelo",
     "model.deleteError": "No se pudo eliminar el modelo: {msg}",
+    "model.diagnostics": "Diagnóstico",
+    "model.gpu": "GPU en uso",
+    "model.gpuChecking": "Revisando GPU…",
+    "model.gpuNone": "Ninguna (WebGPU no disponible o bloqueado)",
+    "model.gpuUnknown": "Desconocida (el navegador no la informa)",
+    "model.gpuHint": "Si tu equipo tiene GPU dedicada (por ejemplo NVIDIA) y aquí aparece la integrada, en Windows ve a Configuración → Sistema → Pantalla → Gráficos, elige tu navegador → Opciones → Alto rendimiento, y reinicia el navegador.",
+    "model.lastContext": "Último contexto enviado al modelo",
+    "model.lastContextEmpty": "Aún no se ha enviado ningún mensaje en esta sesión.",
+    "model.lastContextSummary": "{n} mensajes · ~{chars} caracteres · {model}",
     "model.systemPrompt": "Instrucciones del sistema",
     "model.systemPromptHelp": "Comportamiento inicial y límites del asistente. Déjalo vacío para usar las instrucciones por defecto del idioma activo.",
 

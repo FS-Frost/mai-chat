@@ -100,9 +100,11 @@ export const en: Record<TranslationKey, string> = {
     "engine.contextTooLarge":
         "The message is too large for the current model ({ctx}-token context, {needed} needed). Try removing the attachment or knowledge context, shortening the message, or choosing a model with a larger context in Settings.",
     "engine.deviceLost":
-        "The connection to the GPU was lost (out of memory, or the browser reset the device). The model will reload on your next message; if it happens again, try a lighter model in Settings.",
+        "The connection to the GPU was lost (out of memory, or the browser reset the device). The model will reload on your next message. If it happens again, try a lighter model or, if your computer has a dedicated GPU, assign it to the browser (Settings → Model → Diagnostics).",
     "engine.deviceLostOnLoad":
         "The video driver lost the GPU and couldn't start the model (driver failure, overload or not enough VRAM). Try reloading the page, closing other apps or tabs using the GPU, or updating your video driver.",
+    "engine.noAdapter":
+        "The browser didn't provide any GPU. After a GPU failure, browsers usually block WebGPU until restarted: close it completely (all windows) and open it again. If it keeps happening, check in Windows → Settings → System → Display → Graphics that your browser uses the high-performance GPU.",
     "engine.processError": "Error processing the request: {msg}",
     "engine.loadError": "Error starting the model: {msg}",
 
@@ -166,6 +168,15 @@ export const en: Record<TranslationKey, string> = {
         "Delete {model} from the browser? Its memory will be freed and its downloaded files removed. It will download again if you use it.",
     "model.deleteTitle": "Delete model",
     "model.deleteError": "Couldn't delete the model: {msg}",
+    "model.diagnostics": "Diagnostics",
+    "model.gpu": "GPU in use",
+    "model.gpuChecking": "Checking GPU…",
+    "model.gpuNone": "None (WebGPU unavailable or blocked)",
+    "model.gpuUnknown": "Unknown (the browser doesn't report it)",
+    "model.gpuHint": "If your computer has a dedicated GPU (e.g. NVIDIA) and the integrated one shows here, on Windows go to Settings → System → Display → Graphics, pick your browser → Options → High performance, and restart the browser.",
+    "model.lastContext": "Last context sent to the model",
+    "model.lastContextEmpty": "No message has been sent in this session yet.",
+    "model.lastContextSummary": "{n} messages · ~{chars} characters · {model}",
     "model.systemPrompt": "System instructions",
     "model.systemPromptHelp": "Initial behavior and limits for the assistant. Leave empty to use the default instructions for the active language.",
 

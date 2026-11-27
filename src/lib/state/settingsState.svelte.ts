@@ -1,5 +1,6 @@
 import { browser } from "$app/environment";
-import { Settings, defaultSettings, legacyDefaultSystemMessageContent, type ThemePreference } from "$lib/types/settings";
+import { Settings, defaultModel, defaultSettings, legacyDefaultSystemMessageContent, type ThemePreference } from "$lib/types/settings";
+import { models } from "$lib/models";
 import { getContrastTextColor } from "$lib/utils/format";
 import { applyLanguagePreference, t } from "$lib/i18n/index.svelte";
 
@@ -34,6 +35,10 @@ export class SettingsState {
                 const loaded = parseResult.data;
                 if (loaded.systemMessageContent === legacyDefaultSystemMessageContent) {
                     loaded.systemMessageContent = "";
+                }
+                // A model removed from the catalog can't be loaded anymore.
+                if (!models.some((m) => m.id === loaded.selectedModel)) {
+                    loaded.selectedModel = defaultModel;
                 }
                 this.settings = loaded;
                 console.log("settings loaded", this.settings);

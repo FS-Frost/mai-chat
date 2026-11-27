@@ -1,11 +1,12 @@
 // https://github.com/mlc-ai/web-llm/blob/22f0d37c5e68515059ba63ff5ba56f54324bc820/src/config.ts#L310
+// Every id here must exist in web-llm's prebuiltAppConfig.model_list for the installed version
+// (Qwen1.5-1.8B was removed upstream and dropped here).
 // Low vram usage:
 // Phi-3-mini-4k-instruct-q4f16_1-MLC-1k
 // gemma-2b-it-q4f16_1-MLC
 // gemma-2b-it-q4f32_1-MLC
 // gemma-2b-it-q4f16_1-MLC-1k
 // gemma-2b-it-q4f32_1-MLC-1k
-// Qwen1.5-1.8B-Chat-q4f16_1-MLC-1k
 // stablelm-2-zephyr-1_6b-q4f16_1-MLC-1k
 // stablelm-2-zephyr-1_6b-q4f32_1-MLC-1k
 // RedPajama-INCITE-Chat-3B-v1-q4f16_1-MLC-1k
@@ -188,27 +189,6 @@ export const models = [
         vramRequiredInMB: 1750.66,
         lowResourcesRequired: true,
         buffer_size_required_bytes: 262144000,
-    },
-    // Qwen-1.5-1.8B
-    {
-        id: "Qwen1.5-1.8B-Chat-q4f16_1-MLC",
-        vramRequiredInMB: 2404.94,
-        lowResourcesRequired: false,
-    },
-    {
-        id: "Qwen1.5-1.8B-Chat-q4f32_1-MLC",
-        vramRequiredInMB: 3313.63,
-        lowResourcesRequired: false,
-    },
-    {
-        id: "Qwen1.5-1.8B-Chat-q4f16_1-MLC-1k",
-        vramRequiredInMB: 1828.94,
-        lowResourcesRequired: true,
-    },
-    {
-        id: "Qwen1.5-1.8B-Chat-q4f32_1-MLC-1k",
-        vramRequiredInMB: 2161.63,
-        lowResourcesRequired: true,
     },
     // StableLM-zephyr-1.6B
     {
