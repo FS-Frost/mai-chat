@@ -1,20 +1,41 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en">
 
 <head>
 	<meta charset="utf-8" />
 	<base href="/mai-chat/" />
 	<link rel="icon" href="./favicon.png" />
 	<link rel="manifest" href="manifest.json" />
-	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+	<meta name="color-scheme" content="light dark" />
+	<script>
+		// Pre-paint theme + language so there is no light flash. Keep in sync with
+		// SettingsState.applyTheme / applyLanguagePreference (src/lib).
+		(function () {
+			var root = document.documentElement;
+			var saved = {};
+			try { saved = JSON.parse(localStorage.getItem("maichat.settings") || "{}") || {}; } catch (e) { }
+			var theme = saved.theme || "system";
+			if (theme === "system") {
+				theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+			}
+			root.setAttribute("data-theme", theme);
+			if (theme === "dark") root.classList.add("dark");
+			var lang = saved.language || "system";
+			if (lang === "system") {
+				lang = (navigator.language || "").toLowerCase().indexOf("es") === 0 ? "es" : "en";
+			}
+			root.lang = lang;
+		})();
+	</script>
 	<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
 		integrity="sha512-SnH5WK+bZxgPHs44uWIX+LLJAJ9/2PkPKZ5QiAj6Ta86w+fsb2TkcmfRyVX3pBnMFcV7oQPJkl9QevSCWr3W6A=="
 		crossorigin="anonymous" referrerpolicy="no-referrer" />
-	<link href="./_app/immutable/entry/start.DWcjJbwR.js" rel="modulepreload">
-		<link href="./_app/immutable/chunks/CbPcw8nu.js" rel="modulepreload">
-		<link href="./_app/immutable/chunks/Cq-I-V-D.js" rel="modulepreload">
-		<link href="./_app/immutable/chunks/DG1Aj4-a.js" rel="modulepreload">
-		<link href="./_app/immutable/entry/app.BooIkCIF.js" rel="modulepreload">
+	<link href="./_app/immutable/entry/start.D4ckUQHo.js" rel="modulepreload">
+		<link href="./_app/immutable/chunks/CkE9HvB6.js" rel="modulepreload">
+		<link href="./_app/immutable/chunks/BzFoAK_l.js" rel="modulepreload">
+		<link href="./_app/immutable/chunks/O6gQFi0a.js" rel="modulepreload">
+		<link href="./_app/immutable/entry/app.BR0_u-2-.js" rel="modulepreload">
 		<link href="./_app/immutable/chunks/BcgnSMxp.js" rel="modulepreload">
 		<link href="./_app/immutable/chunks/DXLwiZ0H.js" rel="modulepreload">
 		
@@ -24,15 +45,15 @@
 	<div style="display: contents">
 			<script>
 				{
-					__sveltekit_1l962ph = {
+					__sveltekit_1dasif0 = {
 						base: new URL(".", location).pathname.slice(0, -1)
 					};
 
 					const element = document.currentScript.parentElement;
 
 					Promise.all([
-						import("./_app/immutable/entry/start.DWcjJbwR.js"),
-						import("./_app/immutable/entry/app.BooIkCIF.js")
+						import("./_app/immutable/entry/start.D4ckUQHo.js"),
+						import("./_app/immutable/entry/app.BR0_u-2-.js")
 					]).then(([kit, app]) => {
 						kit.start(app, element);
 					});

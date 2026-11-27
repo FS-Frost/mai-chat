@@ -3,14 +3,16 @@ var doCache = false;
 
 var CACHE_NAME = "pwa-app-cache";
 
-// Delete old caches
+// Delete old versions of THIS worker's cache only. Other caches on the origin (e.g. webllm/*,
+// which hold downloaded models) must survive service worker updates.
+var CACHE_PREFIX = "pwa-app-cache";
+
 self.addEventListener("activate", (event) => {
-    const currentCachelist = [CACHE_NAME];
     event.waitUntil(
         caches.keys().then((keyList) =>
             Promise.all(
                 keyList.map((key) => {
-                    if (!currentCachelist.includes(key)) {
+                    if (key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME) {
                         return caches.delete(key);
                     }
                 })
