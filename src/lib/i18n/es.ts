@@ -76,6 +76,7 @@ export const es = {
     "message.mai": "Mai",
     "message.copy": "Copiar mensaje",
     "message.copied": "Copiado",
+    "message.copyCode": "Copiar código",
     "message.readAloud": "Leer en voz alta",
     "message.stopReading": "Detener lectura",
     "message.context": "Contexto ({n})",

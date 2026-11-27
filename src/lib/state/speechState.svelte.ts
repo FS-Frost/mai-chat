@@ -2,6 +2,7 @@ import { browser } from "$app/environment";
 import type { Settings } from "$lib/types/settings";
 import type { ConfirmModalState } from "./confirmModalState.svelte";
 import { i18n, t } from "$lib/i18n/index.svelte";
+import { toPlainText } from "$lib/markdown";
 
 function speechLang(): string {
     return i18n.locale === "es" ? "es-ES" : "en-US";
@@ -202,7 +203,8 @@ export class SpeechState {
 
         window.speechSynthesis.cancel();
 
-        const cleanText = text.replace(/<[^>]*>/g, "");
+        // Replies are Markdown (or legacy HTML): read the rendered text, not the markup.
+        const cleanText = toPlainText(text);
         const utterance = new SpeechSynthesisUtterance(cleanText);
 
         if (settings.audioVoice) {

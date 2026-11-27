@@ -78,6 +78,7 @@ export const en: Record<TranslationKey, string> = {
     "message.mai": "Mai",
     "message.copy": "Copy message",
     "message.copied": "Copied",
+    "message.copyCode": "Copy code",
     "message.readAloud": "Read aloud",
     "message.stopReading": "Stop reading",
     "message.context": "Context ({n})",

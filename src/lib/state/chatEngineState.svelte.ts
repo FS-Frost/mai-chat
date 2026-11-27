@@ -1,5 +1,4 @@
 import type * as WebLLMType from "@mlc-ai/web-llm";
-import { marked } from "marked";
 import { tick } from "svelte";
 import { getTools, type ChatMessage } from "$lib/types/chat";
 import { InitProgress, modelSupportsTools } from "$lib/types/settings";
@@ -543,12 +542,11 @@ export class ChatEngineState {
                 ? (msgs: WebLLMType.ChatCompletionMessageParam[]) => this.handleChunksResponse(msgs, onToolCallsCaptured)
                 : (msgs: WebLLMType.ChatCompletionMessageParam[]) => this.handleFullResponse(msgs, onToolCallsCaptured);
 
+            // Replies are stored as Markdown; MessageBubble renders them.
             const fullReplyContent = await handler(messagesToProcess);
-            const parsedReplyContent = fullReplyContent ? await marked.parse(fullReplyContent) : "";
-            console.log(parsedReplyContent);
 
             const messages = this.sessions.messages;
-            messages[messages.length - 1].content = parsedReplyContent;
+            messages[messages.length - 1].content = fullReplyContent;
 
             if (capturedToolCalls.length > 0) {
                 this.applyInteractiveForm(messages.length - 1, capturedToolCalls);
@@ -607,10 +605,9 @@ export class ChatEngineState {
                 : (msgs: WebLLMType.ChatCompletionMessageParam[]) => this.handleFullResponse(msgs, onToolCallsCaptured);
 
             const fullReplyContent = await handler(messagesToProcess);
-            const parsedReplyContent = fullReplyContent ? await marked.parse(fullReplyContent) : "";
 
             const messages = this.sessions.messages;
-            messages[messages.length - 1].content = parsedReplyContent;
+            messages[messages.length - 1].content = fullReplyContent;
 
             if (capturedToolCalls.length > 0) {
                 this.applyInteractiveForm(messages.length - 1, capturedToolCalls);

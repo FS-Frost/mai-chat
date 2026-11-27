@@ -292,12 +292,16 @@
 }
 .markdown-content code {
 	background-color: color-mix(in srgb, var(--color-base-content) 8%, transparent);
-	color: var(--color-primary);
+	/* Same AA-safe accent shift as .text-primary */
+	color: color-mix(in srgb, var(--color-primary) 80%, black);
 	padding: 0.125rem 0.25rem;
 	border-radius: var(--radius-field);
 	font-family: var(--font-mono);
 	font-size: 0.875em;
 	font-weight: 500;
+}
+.dark .markdown-content code {
+	color: color-mix(in srgb, var(--color-primary) 55%, white);
 }
 .markdown-content pre {
 	background-color: var(--color-base-100);
@@ -310,6 +314,155 @@
 	margin-bottom: 0.75rem;
 	font-family: var(--font-mono);
 	font-size: 0.85em;
+}
+
+/* Fenced code blocks: header (language + Copy) on top of the <pre> */
+.markdown-content .code-block {
+	margin-top: 0.5rem;
+	margin-bottom: 0.75rem;
+	border: 1px solid var(--color-outline-variant);
+	border-radius: var(--radius-box);
+	overflow: hidden;
+	background-color: var(--color-base-100);
+}
+.markdown-content .code-block:last-child {
+	margin-bottom: 0;
+}
+.markdown-content .code-block pre {
+	margin: 0;
+	border: 0;
+	border-radius: 0;
+}
+.code-block-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem;
+	padding: 0.25rem 0.5rem 0.25rem 0.875rem;
+	border-bottom: 1px solid var(--color-outline-variant);
+	background-color: color-mix(in srgb, var(--color-base-content) 5%, var(--color-base-100));
+	font-family: var(--font-mono);
+	font-size: 0.75rem;
+	color: var(--color-outline);
+}
+.code-copy {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.375rem;
+	padding: 0.25rem 0.5rem;
+	border-radius: var(--radius-field);
+	font-family: var(--font-sans);
+	font-size: 0.75rem;
+	color: var(--color-outline);
+	cursor: pointer;
+}
+.code-copy:hover:not(:disabled) {
+	color: var(--color-base-content);
+	background-color: color-mix(in srgb, var(--color-base-content) 8%, transparent);
+}
+.code-copy:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+/* Syntax highlighting (highlight.js classes), tuned for AA contrast on both themes */
+:root {
+	--hl-keyword: #a626a4;
+	--hl-string: #3c7a1c;
+	--hl-number: #985a00;
+	--hl-comment: #6a6f7b;
+	--hl-title: #2a57c9;
+	--hl-type: #9a5200;
+	--hl-attr: #9a5200;
+	--hl-tag: #c2185b;
+	--hl-meta: #0f6f8a;
+}
+.dark {
+	--hl-keyword: #d7a8ff;
+	--hl-string: #9fdc84;
+	--hl-number: #f6c177;
+	--hl-comment: #9aa3b5;
+	--hl-title: #8ab4ff;
+	--hl-type: #f6c177;
+	--hl-attr: #f6c177;
+	--hl-tag: #ff8fb1;
+	--hl-meta: #7fd4e6;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-doctag {
+	color: var(--hl-keyword);
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-template-tag {
+	color: var(--hl-string);
+}
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet {
+	color: var(--hl-number);
+}
+.hljs-comment,
+.hljs-quote {
+	color: var(--hl-comment);
+	font-style: italic;
+}
+.hljs-title,
+.hljs-section,
+.hljs-built_in {
+	color: var(--hl-title);
+}
+.hljs-type,
+.hljs-class .hljs-title,
+.hljs-title.class_ {
+	color: var(--hl-type);
+}
+.hljs-attr,
+.hljs-attribute,
+.hljs-variable,
+.hljs-template-variable,
+.hljs-property,
+.hljs-params {
+	color: var(--hl-attr);
+}
+.hljs-tag,
+.hljs-name,
+.hljs-selector-id,
+.hljs-selector-class,
+.hljs-deletion {
+	color: var(--hl-tag);
+}
+.hljs-meta,
+.hljs-link {
+	color: var(--hl-meta);
+}
+.hljs-emphasis {
+	font-style: italic;
+}
+.hljs-strong {
+	font-weight: 700;
+}
+
+/* Typing cursor at the end of the reply being streamed */
+.markdown-content.streaming > :last-child:not(.code-block, ul, ol)::after,
+.markdown-content.streaming > .code-block:last-child code::after,
+.markdown-content.streaming > :is(ul, ol):last-child > li:last-child::after {
+	content: "";
+	display: inline-block;
+	width: 0.5em;
+	height: 1.1em;
+	margin-left: 0.125em;
+	vertical-align: text-bottom;
+	background-color: currentColor;
+	animation: stream-cursor-blink 1s steps(1) infinite;
+}
+@keyframes stream-cursor-blink {
+	50% {
+		opacity: 0;
+	}
 }
 .dark .tooltip {
 	--tt-bg: var(--color-neutral);

@@ -5,6 +5,7 @@
     import type { SpeechState } from "$lib/state/speechState.svelte";
     import type { ChatEngineState } from "$lib/state/chatEngineState.svelte";
     import { t } from "$lib/i18n/index.svelte";
+    import { isLegacyHtml, renderMarkdown, toPlainText } from "$lib/markdown";
     import InteractiveToolForm from "./InteractiveToolForm.svelte";
 
     let {
@@ -27,14 +28,11 @@
     let contextVisible = $state(false);
     let attachmentsVisible = $state(false);
 
+    // Copies the Markdown as written; legacy HTML replies are copied as plain text.
     async function copyToClipboard(text: string): Promise<void> {
         if (!browser) return;
         try {
-            const tempDiv = document.createElement("div");
-            tempDiv.innerHTML = text;
-            const cleanText = tempDiv.textContent || tempDiv.innerText || text;
-
-            await navigator.clipboard.writeText(cleanText);
+            await navigator.clipboard.writeText(isLegacyHtml(text) ? toPlainText(text) : text);
             copied = true;
             setTimeout(() => {
                 copied = false;
@@ -52,6 +50,64 @@
     );
 
     const speaking = $derived(speech.speakingMessageIndex === index);
+
+    // This bubble is the reply currently being streamed.
+    const streaming = $derived(msg.role === "assistant" && isLast && engine.writtingResponse);
+
+    // Rendered HTML. While streaming, re-render at most once per animation frame (not per token).
+    let renderedHtml = $state("");
+    let pendingFrame = 0;
+
+    $effect(() => {
+        const content = msg.content;
+        if (msg.role !== "assistant" || msg.error) {
+            return;
+        }
+
+        if (!streaming) {
+            if (pendingFrame) {
+                cancelAnimationFrame(pendingFrame);
+                pendingFrame = 0;
+            }
+            renderedHtml = renderMarkdown(content);
+            return;
+        }
+
+        if (!pendingFrame) {
+            pendingFrame = requestAnimationFrame(() => {
+                pendingFrame = 0;
+                renderedHtml = renderMarkdown(msg.content, { streaming: true });
+            });
+        }
+    });
+
+    $effect(() => () => {
+        if (pendingFrame) cancelAnimationFrame(pendingFrame);
+    });
+
+    const copiedCodeTimers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>();
+
+    // One delegated listener handles every code block's Copy button in this bubble.
+    async function onMarkdownClick(e: MouseEvent): Promise<void> {
+        const button = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-copy-code]");
+        if (!button || button.disabled) return;
+
+        const code = button.closest(".code-block")?.querySelector("code")?.textContent ?? "";
+        try {
+            await navigator.clipboard.writeText(code);
+            const label = button.querySelector("span");
+            const icon = button.querySelector("i");
+            if (label) label.textContent = t("message.copied");
+            icon?.classList.replace("fa-copy", "fa-check");
+            clearTimeout(copiedCodeTimers.get(button));
+            copiedCodeTimers.set(button, setTimeout(() => {
+                if (label) label.textContent = t("message.copyCode");
+                icon?.classList.replace("fa-check", "fa-copy");
+            }, 2000));
+        } catch (err) {
+            console.error("Failed to copy code:", err);
+        }
+    }
 </script>
 
 {#snippet copyButton()}
@@ -166,8 +222,11 @@
         </div>
         <div class="chat-bubble bg-base-200 border border-outline-variant/50 text-base-content font-normal max-w-[85%] leading-relaxed rounded-2xl rounded-tl-none {bubbleTextClass}">
             {#if msg.content}
-                <div class="markdown-content break-words">
-                    {@html msg.content}
+                <!-- Clicks only reach real <button>s (code-block Copy), which handle keyboard themselves. -->
+                <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                <div class="markdown-content break-words" class:streaming onclick={onMarkdownClick}>
+                    <!-- renderMarkdown output is sanitized with DOMPurify -->
+                    {@html renderedHtml}
                 </div>
             {/if}
 

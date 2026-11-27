@@ -18,6 +18,8 @@ Chat con LLMs que corren 100% en el navegador (WebGPU) con `@mlc-ai/web-llm`. Sv
 - "idioma" → `Settings.language: "system" | "en" | "es"`; `system` = `navigator.language` (`es-*` → es, otro → en).
 - "tema" → `Settings.theme: "system" | "light" | "dark"`; se aplica como `data-theme` + clase `.dark` en `<html>`.
 - "burbuja de error" → `ChatMessage.error: true`.
+- "respuesta" → `ChatMessage.content` de un mensaje `assistant`: Markdown original (las respuestas antiguas pueden ser HTML ya renderizado).
+- "render de Markdown" → `renderMarkdown(md, { streaming })` en `src/lib/markdown/`: marked + highlight.js + DOMPurify; con `streaming` cierra temporalmente la sintaxis abierta solo para mostrar.
 - "conversación" → `ChatSession` en `localStorage["maichat.sessions"]`.
 
 ## Reglas
@@ -26,6 +28,8 @@ Chat con LLMs que corren 100% en el navegador (WebGPU) con `@mlc-ai/web-llm`. Sv
 - Los textos enviados al modelo (system prompt por defecto, descripciones de tools, bloques de RAG/adjuntos) también usan `t()` (claves `prompt.*` y `llm.*`) para que el modelo responda en el idioma activo.
 - `Settings.systemMessageContent === ""` significa "usar el prompt por defecto del idioma" (`SettingsState.effectiveSystemPrompt`).
 - Los mensajes con `error: true` nunca se envían al modelo (`buildMessagesToProcess` los filtra).
+- Las respuestas se guardan como Markdown, nunca como HTML; se renderizan al mostrar con `renderMarkdown`.
+- Nunca `{@html}` con contenido que no pase por DOMPurify (salida del modelo, archivos de conocimiento y adjuntos son entrada no confiable).
 - Tamaño mínimo de texto: 12px (`text-xs`). Prohibido `text-[9px]`, `text-[10px]`, `text-[11px]`.
 - Botones de solo ícono: siempre `aria-label` (además de `title`); íconos decorativos con `aria-hidden="true"`.
 - Modales: usar la acción `dialog` (`src/lib/gui/actions/dialog.ts`): foco atrapado, Escape cierra, foco vuelve al disparador.
