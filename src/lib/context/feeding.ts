@@ -41,6 +41,14 @@ export function stepTokens(paramsB: number, contextTokens: number): number {
     return Math.min(MAX_STEP_TOKENS, ENGINE_CHUNK, c);
 }
 
+// Largest context worth filling for a model: beyond it, GPU-safe steps get too small to be useful
+// (each step also carries a fixed overhead). ~32k for 0.5B, ~22k for 1.5B, ~9k for 3B, ~3k for 7B.
+const USEFUL_STEP_TOKENS = MIN_STEP_TOKENS + 40;
+
+export function maxUsefulContext(paramsB: number): number {
+    return Math.floor(prefillLimit(paramsB) / USEFUL_STEP_TOKENS - USEFUL_STEP_TOKENS);
+}
+
 // Conservative starting ratio for feeding: dense text (subtitles with timestamps and names,
 // data) can be < 2 chars/token, and an oversized step is exactly what crashes the GPU.
 export const FEED_START_CHARS_PER_TOKEN = 2.0;

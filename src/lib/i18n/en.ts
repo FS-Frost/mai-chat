@@ -250,7 +250,6 @@ export const en: Record<TranslationKey, string> = {
     "context.desc": "How much text (conversation + files) the model remembers. More context uses more VRAM and reloads the model.",
     "context.option": "{k}k",
     "context.vram": "~{size}",
-    "context.max": "Maximum 8k: with more context the GPU may reset on Windows (operations taking over ~2 s are cut off).",
     "context.usage": "~{used} / {window} tokens",
     "context.usageTrimmed": "~{used} / {window} tokens · older messages will be left out",
     "context.dropped": "{n} older messages were left out of the context.",
@@ -337,6 +336,9 @@ export const en: Record<TranslationKey, string> = {
 
     "llm.feedTruncated": "[NOTE: the files did not fit completely; you only read {percent}%. If the answer is in the unread part, say so instead of making it up.]",
     "context.partialRead": "Only {percent}% of the files was read: they do not fit in the context window.",
+
+    "context.max": "Maximum for {model}: {k}k (beyond that the GPU would reset on Windows).",
+    "context.feedNote": "Messages over ~{tokens} tokens are read in parts: it works, but takes longer.",
 
     "anime.yay": "Yay!",
     "anime.loading": "Loading model…",

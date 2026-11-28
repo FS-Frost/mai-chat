@@ -249,7 +249,6 @@ export const es = {
     "context.desc": "Cuánto texto (conversación + archivos) recuerda el modelo. Más contexto usa más VRAM y recarga el modelo.",
     "context.option": "{k}k",
     "context.vram": "~{size}",
-    "context.max": "Máximo 8k: con más contexto, la GPU puede reiniciarse en Windows (el navegador corta operaciones que tardan más de ~2 s).",
     "context.usage": "~{used} / {window} tokens",
     "context.usageTrimmed": "~{used} / {window} tokens · se omitirán mensajes antiguos",
     "context.dropped": "{n} mensajes antiguos quedaron fuera del contexto.",
@@ -336,6 +335,9 @@ export const es = {
 
     "llm.feedTruncated": "[AVISO: los archivos no cupieron completos; solo leíste el {percent}%. Si la respuesta está en la parte no leída, dilo en vez de inventarla.]",
     "context.partialRead": "Solo se leyó el {percent}% de los archivos: no caben completos en la ventana de contexto.",
+
+    "context.max": "Máximo para {model}: {k}k (más allá, la GPU se reiniciaría en Windows).",
+    "context.feedNote": "Los mensajes de más de ~{tokens} tokens se leen por partes: funciona, pero tarda más.",
 
     "anime.yay": "¡Yay!",
     "anime.loading": "Cargando modelo…",

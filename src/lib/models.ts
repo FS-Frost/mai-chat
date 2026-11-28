@@ -1,3 +1,5 @@
+import { maxUsefulContext } from "./context/feeding";
+
 // Model catalog. One entry per model; the q4f16 / q4f32 variant is picked at load time
 // (q4f16 when the GPU supports `shader-f16`).
 //
@@ -31,12 +33,11 @@ export interface ModelEntry {
 
 export const modelCategories: ModelCategory[] = ["code", "reasoning", "general", "tools"];
 
-// Capped at 8k on purpose: web-llm prefills in fixed 2048-token chunks (from the compiled model,
-// not configurable), and on Windows a chunk attending to ~8k+ tokens of context exceeds the ~2 s
-// GPU timeout (TDR) -> DXGI_ERROR_DEVICE_HUNG / "Device was lost". Measured with Qwen2.5 0.5B:
-// ~7k-token prompts OK, ~9k crash. Bigger models are slower per chunk, so don't raise this
-// without re-testing on Windows.
-export const contextWindowOptions = [4096, 8192] as const;
+// Windows a user can pick. Each model only offers the ones it can actually fill without tripping
+// the Windows GPU timeout: long context is fed in GPU-safe steps (src/lib/context/feeding.ts), and
+// those steps shrink as context grows, so smaller models reach bigger windows. See
+// availableContextWindows.
+export const contextWindowOptions = [4096, 8192, 16384, 32768] as const;
 export const defaultContextWindow = 8192;
 // web-llm's prebuilt vram figures are measured at this window.
 const baseContextWindow = 4096;
@@ -92,8 +93,21 @@ export function resolveVariant(entry: ModelEntry, supportsF16: boolean | null): 
     return { id: entry.id16, f16: true, vram: entry.vram16 };
 }
 
+export function paramsBillions(entry: ModelEntry): number {
+    return parseFloat(entry.params);
+}
+
+// Windows this model can use: within its supported context and within what can be fed to it
+// without the GPU timeout. The smallest option is always available.
+export function availableContextWindows(entry: ModelEntry): number[] {
+    const useful = maxUsefulContext(paramsBillions(entry));
+    const options = contextWindowOptions.filter((w) => w <= entry.maxContext && w <= useful);
+    return options.length > 0 ? options : [contextWindowOptions[0]];
+}
+
 export function effectiveContextWindow(entry: ModelEntry, requested: number): number {
-    return Math.min(requested, entry.maxContext);
+    const available = availableContextWindows(entry);
+    return available.filter((w) => w <= requested).pop() ?? available[0];
 }
 
 // Approximate VRAM for a window: web-llm's base figure (at 4096) plus the extra KV cache.

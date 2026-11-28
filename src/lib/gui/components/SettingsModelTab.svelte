@@ -1,6 +1,7 @@
 <script lang="ts">
     import ModelPicker from "$lib/gui/components/ModelPicker.svelte";
-    import { contextWindowOptions, estimateVramMB, findModelById } from "$lib/models";
+    import { availableContextWindows, contextWindowOptions, estimateVramMB, findModelById, modelDisplayName, paramsBillions } from "$lib/models";
+    import { singleShotTokens } from "$lib/context/feeding";
     import { sizeToString } from "$lib/utils/format";
     import type { SettingsState } from "$lib/state/settingsState.svelte";
     import type { ChatEngineState } from "$lib/state/chatEngineState.svelte";
@@ -21,6 +22,7 @@
 
     const entry = $derived(engine.selectedEntry);
     const variant = $derived(engine.selectedVariant);
+    const availableWindows = $derived(availableContextWindows(entry));
 
     $effect(() => {
         engine.refreshCachedModels().finally(() => (checkingCache = false));
@@ -79,10 +81,10 @@
         <h3 id="context-section" class="settings-section-title">{t("context.title")}</h3>
         <div class="rounded-2xl glass-card px-4 py-3 space-y-3">
             <p class="text-xs text-outline leading-relaxed">{t("context.desc")}</p>
-            <div class="grid grid-cols-2 gap-2" role="radiogroup" aria-labelledby="context-section">
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2" role="radiogroup" aria-labelledby="context-section">
                 {#each contextWindowOptions as option (option)}
-                    {@const tooBig = option > entry.maxContext}
-                    {@const active = settings.settings.contextWindow === option}
+                    {@const tooBig = !availableWindows.includes(option)}
+                    {@const active = engine.activeContextWindow === option}
                     <button
                         type="button"
                         role="radio"
@@ -96,7 +98,10 @@
                     </button>
                 {/each}
             </div>
-            <p class="text-xs text-outline">{t("context.max")}</p>
+            <p class="text-xs text-outline leading-relaxed">
+                {t("context.max", { model: modelDisplayName(entry), k: Math.max(...availableWindows) / 1024 })}
+                {t("context.feedNote", { tokens: singleShotTokens(paramsBillions(entry)) })}
+            </p>
         </div>
     </section>
 
