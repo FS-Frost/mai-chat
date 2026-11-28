@@ -250,6 +250,12 @@
                     {t("context.dropped", { n: msg.contextNote.dropped })}
                 </p>
             {/if}
+            {#if msg.contextNote?.readPercent !== undefined}
+                <p class="mt-2 text-xs text-warning flex items-center gap-1.5">
+                    <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+                    {t("context.partialRead", { percent: msg.contextNote.readPercent })}
+                </p>
+            {/if}
 
             {#if msg.interactiveForm}
                 <InteractiveToolForm form={msg.interactiveForm} {index} {engine} />

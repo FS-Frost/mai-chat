@@ -6,17 +6,21 @@ import { defaultModelKey, effectiveContextWindow, findModel, findModelById, mode
 import { buildKnowledgeContext, type KnowledgeContext, type KnowledgeGroup } from "$lib/context/knowledge";
 import { fitHistory } from "$lib/context/history";
 import { stripThinking } from "$lib/context/thinking";
-import { calibrateTokens, estimateTokens, MESSAGE_OVERHEAD_TOKENS, REPLY_RESERVE_TOKENS } from "$lib/context/tokens";
+import { calibrateTokens, estimateTokens, getCharsPerToken, MESSAGE_OVERHEAD_TOKENS, REPLY_RESERVE_TOKENS } from "$lib/context/tokens";
+import { FEED_START_CHARS_PER_TOKEN, singleShotTokens, stepTokens, takePart } from "$lib/context/feeding";
+import { findMentions } from "$lib/context/mentions";
 
 // Automatic retries when a request turns out larger than the context window.
 const MAX_CONTEXT_RETRIES = 2;
 const DEFAULT_TEMPERATURE = 0.7;
 // Analysis quick actions: lower temperature = less echoing and fewer made-up details.
 const QUICK_ACTION_TEMPERATURE = 0.3;
+// Thrown when the user presses Stop while files are being fed.
+const FEED_STOPPED = "mai:feed-stopped";
 import type { ChatSessionsState } from "./chatSessionsState.svelte";
 import type { SettingsState } from "./settingsState.svelte";
 import type { AttachmentsState } from "./attachmentsState.svelte";
-import { toApiContent } from "./attachmentsState.svelte";
+import { buildAttachmentsBlock, toApiContent } from "./attachmentsState.svelte";
 import type { KnowledgeStore } from "./knowledgeStore.svelte";
 import type { Project, ProjectsState } from "./projectsState.svelte";
 import type { SpeechState } from "./speechState.svelte";
@@ -98,6 +102,20 @@ export class ChatEngineState {
     private thinkingTicker: ReturnType<typeof setInterval> | undefined;
     // Temperature for the request in progress (quick actions use a lower one); default 0.7.
     private requestTemperature: number | undefined;
+    // While long context is being fed in steps (see src/lib/context/feeding.ts).
+    feedProgress: { done: number; total: number } | null = $state(null);
+    // What web-llm holds in its KV cache after a fed request: the exact messages sent plus the raw
+    // reply. A follow-up in the same conversation with the same files can then add just the new
+    // question (web-llm only prefills it). Cleared whenever anything else uses the engine.
+    private kvState: {
+        sessionId: string;
+        modelId: string;
+        window: number;
+        feedKey: string;
+        messages: WebLLMType.ChatCompletionMessageParam[];
+        tokens: number;
+        sessionLength: number;
+    } | null = null;
     private engine: WebLLMType.MLCEngine | undefined;
 
     constructor(
@@ -208,7 +226,9 @@ export class ChatEngineState {
 
             this.scrollToPivot();
 
-            this.thinkingMessage = t("message.thinking");
+            this.thinkingMessage = this.feedProgress
+                ? t("feed.reading", { done: this.feedProgress.done, total: this.feedProgress.total })
+                : t("message.thinking");
             for (let i = 1; i <= this.thinkingMessageDots; i++) {
                 this.thinkingMessage += ".";
             }
@@ -339,6 +359,7 @@ export class ChatEngineState {
                 { context_window_size: contextWindow },
             );
             this.loadedContext = contextWindow;
+            this.kvState = null;
 
             this.infoMessage = "";
             this.downloadProgress = 0;
@@ -629,6 +650,163 @@ export class ChatEngineState {
         return match ? { needed: Number(match[1]), window: Number(match[2]) } : null;
     }
 
+    // A follow-up that mentions no files and has no attachments continues the previous fed
+    // conversation as-is (the files stay in context and only the new question is prefilled).
+    private canContinueFed(userMessage: ChatMessage): boolean {
+        const kv = this.kvState;
+        if (!kv || userMessage.attachments?.length) return false;
+        const question: WebLLMType.ChatCompletionMessageParam = { role: "user", content: userMessage.content };
+        return kv.sessionId === this.sessions.currentSessionId
+            && kv.modelId === this.loadedModel
+            && kv.window === (this.loadedContext || this.activeContextWindow)
+            // Nothing else happened in the conversation since (user message + placeholder appended).
+            && kv.sessionLength === this.sessions.messages.length - 2
+            && findMentions(userMessage.content, this.mentionablePaths).length === 0
+            && kv.tokens + ChatEngineState.apiTokens(question) + REPLY_RESERVE_TOKENS <= kv.window;
+    }
+
+    private async continueFed(
+        userMessage: ChatMessage,
+        handler: (msgs: WebLLMType.ChatCompletionMessageParam[]) => Promise<string>,
+    ): Promise<string> {
+        const kv = this.kvState!;
+        const question: WebLLMType.ChatCompletionMessageParam = { role: "user", content: userMessage.content };
+        const messages = [...kv.messages, question];
+        const reply = await handler(messages);
+        this.kvState = {
+            ...kv,
+            messages: [...messages, { role: "assistant", content: reply }],
+            tokens: kv.tokens + ChatEngineState.apiTokens(question) + estimateTokens(reply),
+            sessionLength: kv.sessionLength + 2,
+        };
+        return reply;
+    }
+
+    // Whether this request is too big to prefill in one go for the selected model (GPU timeout).
+    private needsFeeding(messages: WebLLMType.ChatCompletionMessageParam[]): boolean {
+        const total = messages.reduce((sum, m) => sum + ChatEngineState.apiTokens(m), 0);
+        return total > singleShotTokens(parseFloat(this.selectedEntry.params));
+    }
+
+    // Generates the reply for a request whose context is too big for one prefill: system + a short
+    // history first, then the files in steps sized for the model (each answered with one token),
+    // then the question as the single new message. Reuses the previous fed conversation when the
+    // user just continues it with the same files.
+    private async generateFed(
+        knowledge: KnowledgeContext,
+        userMessage: ChatMessage,
+        handler: (msgs: WebLLMType.ChatCompletionMessageParam[]) => Promise<string>,
+    ): Promise<string> {
+        const paramsB = parseFloat(this.selectedEntry.params);
+        const window = this.loadedContext || this.activeContextWindow;
+        const useTools = this.selectedEntry.category === "tools";
+        const attachments = buildAttachmentsBlock(userMessage.attachments);
+        const feedText = [knowledge.mentionedText, knowledge.text, attachments ? `${t("llm.attachmentsHeader")}\n${attachments}` : ""]
+            .filter(Boolean)
+            .join("\n");
+        const system = `${this.systemPromptForCurrentConversation}\n\n${t("llm.feedIntro")}`;
+        const question: WebLLMType.ChatCompletionMessageParam = { role: "user", content: userMessage.content };
+        const feedKey = `${system}\n${feedText}`;
+        const sessionId = this.sessions.currentSessionId;
+        // Session messages before this turn (the user message and reply placeholder are appended).
+        const previousLength = this.sessions.messages.length - 2;
+
+        const reusable = this.kvState
+            && this.kvState.sessionId === sessionId
+            && this.kvState.modelId === this.loadedModel
+            && this.kvState.window === window
+            && this.kvState.feedKey === feedKey
+            && this.kvState.sessionLength === previousLength
+            && this.kvState.tokens + ChatEngineState.apiTokens(question) + REPLY_RESERVE_TOKENS <= window;
+
+        let messages: WebLLMType.ChatCompletionMessageParam[];
+        if (reusable) {
+            messages = [...this.kvState!.messages, question];
+        } else {
+            this.kvState = null;
+            // History must fit in the first step together with the system prompt.
+            const systemTokens = estimateTokens(system) + MESSAGE_OVERHEAD_TOKENS;
+            const history = this.sessions.messages.slice(0, previousLength).filter((m) => !m.error).map((m) => this.toApiMessage(m));
+            const historyBudget = Math.max(0, Math.floor(singleShotTokens(paramsB) * 0.5) - systemTokens);
+            const fitted = fitHistory(history, ChatEngineState.apiTokens, historyBudget);
+            messages = [{ role: "system", content: system }, ...fitted.kept];
+
+            const ack = t("llm.feedAck");
+            const overhead = estimateTokens(ack) + 3 * MESSAGE_OVERHEAD_TOKENS;
+            // Room left for files: the question and the reply must still fit afterwards.
+            const maxContext = window - REPLY_RESERVE_TOKENS - ChatEngineState.apiTokens(question);
+            // Conservative until measured: an oversized step is what crashes the GPU.
+            let ratio = Math.min(getCharsPerToken(), FEED_START_CHARS_PER_TOKEN);
+            let contextTokens = Math.ceil(messages.reduce((sum, m) => {
+                const text = typeof m.content === "string" ? m.content : "";
+                return sum + text.length;
+            }, 0) / ratio) + messages.length * MESSAGE_OVERHEAD_TOKENS;
+            let rest = feedText;
+            let done = 0;
+            const estimateTotal = (lastChars: number) => done + Math.max(1, Math.ceil(rest.length / Math.max(lastChars, 1)));
+
+            this.feedProgress = { done: 0, total: estimateTotal(stepTokens(paramsB, contextTokens) * ratio * 0.85) };
+            while (rest.length > 0) {
+                if (this.stopStreaming) throw new Error(FEED_STOPPED);
+                // Each step sized live: GPU-safe for the current context, and within the window.
+                const budget = Math.min(stepTokens(paramsB, contextTokens), maxContext - contextTokens) - overhead;
+                const [part, remaining] = takePart(rest, budget, ratio);
+                if (!part) break; // window full for this model: answer with what was read
+                const content = `${part}\n\n${ack}`;
+                messages.push({ role: "user", content });
+                let reply: WebLLMType.ChatCompletion;
+                try {
+                    reply = await this.engine!.chat.completions.create({
+                        messages,
+                        temperature: 0,
+                        max_tokens: 1,
+                        ...(useTools ? { tools: getTools() as any } : {}),
+                    });
+                } catch (error) {
+                    if (!ChatEngineState.parseOverflow(error)) throw error;
+                    messages.pop();
+                    break;
+                }
+                messages.push({ role: "assistant", content: reply.choices[0]?.message.content ?? "" });
+                this.learnFromUsage(messages.slice(-2), reply.usage?.prompt_tokens);
+                // Real count of what's now cached: prefilled tokens (+ the reply token). The first step
+                // prefills everything (system + history + part), later ones only the new part.
+                const prefilled = (reply.usage?.prompt_tokens ?? Math.ceil(content.length / ratio)) + (reply.usage?.completion_tokens ?? 1);
+                contextTokens = done === 0 ? prefilled : contextTokens + prefilled;
+                // Measured chars/token of this content (later steps only prefill the new part).
+                if (done > 0 && reply.usage?.prompt_tokens) {
+                    ratio = Math.max(1.2, content.length / Math.max(1, reply.usage.prompt_tokens - 2 * MESSAGE_OVERHEAD_TOKENS));
+                }
+                rest = remaining;
+                done++;
+                console.debug(`[mai] feed ${done}: +${prefilled} tokens (${part.length} chars, ${ratio.toFixed(2)} chars/token), context ${contextTokens}/${maxContext}`);
+                this.feedProgress = { done, total: estimateTotal(part.length) };
+            }
+            this.feedProgress = null;
+            if (rest.length > 0) {
+                // The files didn't fit in the window: tell the model (so it doesn't invent what it
+                // didn't read) and the user.
+                const readPercent = Math.max(1, Math.floor(((feedText.length - rest.length) / feedText.length) * 100));
+                question.content = `${t("llm.feedTruncated", { percent: readPercent })}\n\n${question.content}`;
+                const placeholder = this.sessions.messages[this.sessions.messages.length - 1];
+                placeholder.contextNote = { dropped: placeholder.contextNote?.dropped ?? 0, readPercent };
+            }
+            messages.push(question);
+        }
+
+        const reply = await handler(messages);
+        this.kvState = {
+            sessionId,
+            modelId: this.loadedModel,
+            window,
+            feedKey,
+            messages: [...messages, { role: "assistant", content: reply }],
+            tokens: messages.reduce((sum, m) => sum + ChatEngineState.apiTokens(m), 0) + estimateTokens(reply),
+            sessionLength: previousLength + 2,
+        };
+        return reply;
+    }
+
     // Runs the generation; if the request turned out bigger than the window (the estimate was too
     // optimistic, e.g. dense text), learns the real ratio, rebuilds a smaller request and retries.
     private async generateFitting(
@@ -637,6 +815,8 @@ export class ChatEngineState {
         handler: (msgs: WebLLMType.ChatCompletionMessageParam[]) => Promise<string>,
         onRebuilt: (request: { knowledge: KnowledgeContext; dropped: number }) => void,
     ): Promise<string> {
+        // A single request replaces whatever a previous fed conversation left in the KV cache.
+        this.kvState = null;
         let request = initial;
         for (let attempt = 0; ; attempt++) {
             try {
@@ -790,8 +970,20 @@ export class ChatEngineState {
                 : (msgs: WebLLMType.ChatCompletionMessageParam[]) => this.handleFullResponse(msgs, onToolCallsCaptured);
 
             // Replies are stored as Markdown; MessageBubble renders them.
-            // The user message and reply placeholder are already appended: rebuilds exclude them.
-            const fullReplyContent = await this.generateFitting(
+            // Too much to prefill at once for this model (GPU timeout): feed it in steps.
+            // Otherwise a single request; the user message and reply placeholder are already
+            // appended, so rebuilds exclude them.
+            const continuing = this.canContinueFed(userMessage);
+            if (continuing) {
+                // The previous files are still in context; this turn adds no new knowledge.
+                userMessage.ragContext = undefined;
+                this.sessions.messages[this.sessions.messages.length - 1].contextNote = undefined;
+            }
+            const fullReplyContent = continuing
+                ? await this.continueFed(userMessage, handler)
+                : this.needsFeeding(request.messages)
+                ? await this.generateFed(knowledge, userMessage, handler)
+                : await this.generateFitting(
                 request,
                 () => this.buildRequest(knowledgeGroups, query, userMessage, 2),
                 handler,
@@ -825,9 +1017,17 @@ export class ChatEngineState {
             this.sessions.autoTitleFromFirstUserMessage();
             this.sessions.persistMessages();
         } catch (error) {
-            const msg = this.describeProcessError(error);
-            console.error(msg, error);
-            this.appendErrorMessage(msg);
+            this.feedProgress = null;
+            this.kvState = null;
+            if (error instanceof Error && error.message === FEED_STOPPED) {
+                // Stopped while reading files: keep the question, drop the empty reply.
+                this.sessions.messages = this.sessions.messages.slice(0, -1);
+                this.sessions.persistMessages();
+            } else {
+                const msg = this.describeProcessError(error);
+                console.error(msg, error);
+                this.appendErrorMessage(msg);
+            }
         }
 
         this.focusInput();
@@ -1007,6 +1207,7 @@ export class ChatEngineState {
                 this.engine = undefined;
                 this.loadedModel = "";
                 this.loadedContext = 0;
+                this.kvState = null;
             }
 
             for (const cacheBackend of ChatEngineState.cacheBackends) {

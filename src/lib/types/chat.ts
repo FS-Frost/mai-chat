@@ -18,7 +18,8 @@ export interface ChatMessage {
         answer: any;
     };
     // Older turns left out of this request because they no longer fit in the context window.
-    contextNote?: { dropped: number };
+    // readPercent: share of the files the model could read (fed context that hit the window).
+    contextNote?: { dropped: number; readPercent?: number };
     stats?: {
         ttftMs: number;
         tokensPerSec: string;

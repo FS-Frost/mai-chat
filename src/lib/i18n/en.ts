@@ -331,6 +331,13 @@ export const en: Record<TranslationKey, string> = {
     "quick.naturalPrompt": "Review the subtitles of @{path} and point out up to 10 lines that sound unnatural or too literal. For each: - [time] original → more natural proposal. Don't repeat lines that are fine.",
 
 
+    "llm.feedIntro": "Reference files will arrive in several parts before the question. Read each part and reply only OK; use all of them to answer the final question.",
+    "llm.feedAck": "Reply only: OK",
+    "feed.reading": "Reading files ({done}/{total})",
+
+    "llm.feedTruncated": "[NOTE: the files did not fit completely; you only read {percent}%. If the answer is in the unread part, say so instead of making it up.]",
+    "context.partialRead": "Only {percent}% of the files was read: they do not fit in the context window.",
+
     "anime.yay": "Yay!",
     "anime.loading": "Loading model…",
     "anime.writing": "Writing…",

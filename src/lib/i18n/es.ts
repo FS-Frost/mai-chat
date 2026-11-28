@@ -330,6 +330,13 @@ export const es = {
     "quick.naturalPrompt": "Revisa los subtítulos de @{path} y señala hasta 10 líneas que suenen poco naturales o demasiado literales en español. Para cada una: - [tiempo] original → propuesta más natural. No repitas las líneas que ya están bien.",
 
 
+    "llm.feedIntro": "Los archivos de referencia llegarán en varias partes antes de la pregunta. Lee cada parte y responde solo OK; usa todas para responder la pregunta final.",
+    "llm.feedAck": "Responde solo: OK",
+    "feed.reading": "Leyendo archivos ({done}/{total})",
+
+    "llm.feedTruncated": "[AVISO: los archivos no cupieron completos; solo leíste el {percent}%. Si la respuesta está en la parte no leída, dilo en vez de inventarla.]",
+    "context.partialRead": "Solo se leyó el {percent}% de los archivos: no caben completos en la ventana de contexto.",
+
     "anime.yay": "¡Yay!",
     "anime.loading": "Cargando modelo…",
     "anime.writing": "Escribiendo…",
