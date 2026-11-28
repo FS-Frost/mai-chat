@@ -29,6 +29,7 @@
   },
   "type": "module",
   "dependencies": {
+    "@fs-frost/asu": "npm:@jsr/fs-frost__asu@^1.16.0",
     "@mlc-ai/web-llm": "0.2.84",
     "dompurify": "3.2.6",
     "fflate": "0.8.2",

@@ -1,5 +1,6 @@
 import { t } from "$lib/i18n/index.svelte";
 import { charsForTokens, estimateTokens } from "./tokens";
+import { findMentions, withoutMentions } from "./mentions";
 
 // Knowledge files are sent as: the tree of selected files, then @mentioned files in full, then
 // the files most relevant to the question (keyword score), all within a token budget.
@@ -16,24 +17,6 @@ export interface KnowledgeContext {
     includedPaths: string[];
 }
 
-// "@src/app.ts" style mentions; paths may contain letters, digits, . _ - / and accents.
-const mentionPattern = /@([\p{L}\p{N}._\-/]+)/gu;
-
-export function extractMentions(prompt: string): string[] {
-    return [...prompt.matchAll(mentionPattern)].map((m) => m[1].replace(/[.,;:]+$/, ""));
-}
-
-// A mention matches the exact path or a path ending in "/mention" (so "@app.ts" finds src/app.ts).
-export function resolveMentions(mentions: string[], paths: string[]): string[] {
-    const found = new Set<string>();
-    for (const mention of mentions) {
-        const lower = mention.toLowerCase();
-        const match = paths.find((p) => p.toLowerCase() === lower)
-            ?? paths.find((p) => p.toLowerCase().endsWith(`/${lower}`));
-        if (match) found.add(match);
-    }
-    return [...found];
-}
 
 function normalize(text: string): string {
     return text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
@@ -45,7 +28,7 @@ const stopWords = new Set([
 ]);
 
 function keywords(query: string): string[] {
-    const words = normalize(query.replace(mentionPattern, " ")).match(/[a-z0-9_]{3,}/g) ?? [];
+    const words = normalize(query).match(/[a-z0-9_]{3,}/g) ?? [];
     return [...new Set(words.filter((w) => !stopWords.has(w)))];
 }
 
@@ -134,24 +117,16 @@ export function buildKnowledgeContext(groups: KnowledgeGroup[], query: string, b
     };
     const done = (): KnowledgeContext => ({ text, tokens: used, includedPaths: included });
 
-    // 1. Mentioned files, in full when they fit (first group wins on equal paths).
-    const mentions = extractMentions(query);
-    const pending = new Set(mentions);
-    for (const group of nonEmpty) {
-        const matches = resolveMentions([...pending], group.files.map((f) => f.path));
-        for (const path of matches) {
-            const file = group.files.find((f) => f.path === path);
-            if (!file) continue;
-            for (const m of pending) {
-                const lower = m.toLowerCase();
-                if (path.toLowerCase() === lower || path.toLowerCase().endsWith(`/${lower}`)) pending.delete(m);
-            }
-            if (!tryAdd(file)) return done();
-        }
+    // 1. Mentioned files, in full when they fit (earlier groups win on equal paths).
+    const allPaths = nonEmpty.flatMap((g) => g.files.map((f) => f.path));
+    const mentions = findMentions(query, allPaths);
+    for (const mention of mentions) {
+        const file = nonEmpty.flatMap((g) => g.files).find((f) => f.path === mention.path);
+        if (file && !added.has(file) && !tryAdd(file)) return done();
     }
 
     // 2. Most relevant remaining files by keyword score, group by group.
-    const terms = keywords(query);
+    const terms = keywords(withoutMentions(query, mentions));
     if (terms.length > 0) {
         for (const group of nonEmpty) {
             const ranked = group.files

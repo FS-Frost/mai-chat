@@ -1,5 +1,6 @@
 import type { ChatMessage } from "$lib/types/chat";
 import { capText } from "$lib/utils/format";
+import { compactForContext } from "$lib/context/compact";
 import { t } from "$lib/i18n/index.svelte";
 
 export interface PendingAttachment {
@@ -18,7 +19,7 @@ export class AttachmentsState {
         for (const file of files) {
             try {
                 const text = await file.text();
-                this.pendingAttachments = [...this.pendingAttachments, { name: file.name, text: capText(text, file.name) }];
+                this.pendingAttachments = [...this.pendingAttachments, { name: file.name, text: capText(compactForContext(file.name, text), file.name) }];
             } catch (err) {
                 console.error(`Error al leer archivo adjunto ${file.name}`, err);
             }

@@ -2,6 +2,7 @@ import { browser } from "$app/environment";
 import { listFiles, opfsSupported, readFile, removeEntry, writeFile } from "$lib/storage/opfs";
 import { deleteHandle, folderPermission, getHandle, setHandle } from "$lib/storage/handles";
 import type { KnowledgeFile } from "$lib/context/knowledge";
+import { compactForContext } from "$lib/context/compact";
 
 // Knowledge files of one scope ("global" or a project id), persisted across reloads:
 // - uploaded files are copied into OPFS (scopeDir/files/…);
@@ -258,7 +259,8 @@ export class KnowledgeStore {
         const out: KnowledgeFile[] = [];
         for (const entry of this.includedFiles) {
             const file = await this.readEntry(entry);
-            if (file) out.push({ path: entry.path, text: await file.text() });
+            // Subtitles and similar formats are compacted to what matters for the model.
+            if (file) out.push({ path: entry.path, text: compactForContext(entry.path, await file.text()) });
         }
         return out;
     }

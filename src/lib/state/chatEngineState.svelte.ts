@@ -6,7 +6,10 @@ import { defaultModelKey, effectiveContextWindow, findModel, findModelById, mode
 import { buildKnowledgeContext, type KnowledgeContext, type KnowledgeGroup } from "$lib/context/knowledge";
 import { fitHistory } from "$lib/context/history";
 import { stripThinking } from "$lib/context/thinking";
-import { estimateTokens, MESSAGE_OVERHEAD_TOKENS, REPLY_RESERVE_TOKENS } from "$lib/context/tokens";
+import { calibrateTokens, estimateTokens, MESSAGE_OVERHEAD_TOKENS, REPLY_RESERVE_TOKENS } from "$lib/context/tokens";
+
+// Automatic retries when a request turns out larger than the context window.
+const MAX_CONTEXT_RETRIES = 2;
 import type { ChatSessionsState } from "./chatSessionsState.svelte";
 import type { SettingsState } from "./settingsState.svelte";
 import type { AttachmentsState } from "./attachmentsState.svelte";
@@ -412,6 +415,7 @@ export class ChatEngineState {
             messages: messagesToProcess,
             ...(useTools ? { tools: getTools() as any } : {}),
         });
+        this.learnFromUsage(messagesToProcess, reply.usage?.prompt_tokens);
 
         if (reply.choices.length === 0) {
             return "";
@@ -441,6 +445,8 @@ export class ChatEngineState {
             messages: messagesToProcess,
             temperature: 0.7,
             stream: true,
+            // The last chunk then carries the real prompt token count (and no choices).
+            stream_options: { include_usage: true },
             ...(useTools ? { tools: getTools() as any } : {}),
         });
 
@@ -449,8 +455,14 @@ export class ChatEngineState {
         let accumulatedToolCalls: any[] = [];
 
         for await (const chunk of chunks) {
+            if (chunk.usage) {
+                this.learnFromUsage(messagesToProcess, chunk.usage.prompt_tokens);
+            }
             if (this.stopStreaming) {
                 break;
+            }
+            if (chunk.choices.length === 0) {
+                continue;
             }
 
             const text = chunk.choices[0].delta.content ?? "";
@@ -533,15 +545,19 @@ export class ChatEngineState {
     //   window = reply reserve + system prompt + knowledge + history + current message.
     // Knowledge gets what's left after reserving up to 40% for history; history keeps the most
     // recent turns that fit (oldest dropped first).
+    // `excludeTail`: trailing session messages that aren't history yet (when rebuilding a request
+    // after the turn's user message and reply placeholder were already appended).
     private buildRequest(
         knowledgeGroups: KnowledgeGroup[],
         query: string,
         currentUser?: ChatMessage,
+        excludeTail = 0,
     ): { messages: WebLLMType.ChatCompletionMessageParam[]; knowledge: KnowledgeContext; dropped: number } {
         const window = this.loadedContext || this.activeContextWindow;
         const systemPrompt = this.systemPromptForCurrentConversation;
         const hasKnowledge = knowledgeGroups.some((g) => g.files.length > 0);
-        const history = this.sessions.messages.filter((m) => !m.error).map((m) => this.toApiMessage(m));
+        const sessionMessages = excludeTail > 0 ? this.sessions.messages.slice(0, -excludeTail) : this.sessions.messages;
+        const history = sessionMessages.filter((m) => !m.error).map((m) => this.toApiMessage(m));
         const current = currentUser ? this.toApiMessage(currentUser) : null;
 
         const systemTokens = estimateTokens(systemPrompt) + MESSAGE_OVERHEAD_TOKENS;
@@ -576,6 +592,55 @@ export class ChatEngineState {
             ...(current ? [current] : []),
         ];
         return { messages, knowledge, dropped: fitted.dropped };
+    }
+
+    private static requestChars(messages: WebLLMType.ChatCompletionMessageParam[]): number {
+        return messages.reduce((sum, m) => {
+            const content = typeof m.content === "string" ? m.content : JSON.stringify(m.content ?? "");
+            const toolCalls = "tool_calls" in m && m.tool_calls ? JSON.stringify(m.tool_calls) : "";
+            return sum + content.length + toolCalls.length;
+        }, 0);
+    }
+
+    // Real prompt token count reported by the model -> better estimates next time.
+    private learnFromUsage(messages: WebLLMType.ChatCompletionMessageParam[], promptTokens: number | undefined): void {
+        if (!promptTokens) return;
+        const contentTokens = promptTokens - messages.length * MESSAGE_OVERHEAD_TOKENS;
+        calibrateTokens(ChatEngineState.requestChars(messages), contentTokens);
+    }
+
+    // "prompt tokens: N; context window size: W" from web-llm when the request doesn't fit.
+    private static parseOverflow(error: unknown): { needed: number; window: number } | null {
+        const raw = error instanceof Error ? error.message : String(error);
+        const match = raw.match(/prompt tokens: (\d+); context window size: (\d+)/);
+        return match ? { needed: Number(match[1]), window: Number(match[2]) } : null;
+    }
+
+    // Runs the generation; if the request turned out bigger than the window (the estimate was too
+    // optimistic, e.g. dense text), learns the real ratio, rebuilds a smaller request and retries.
+    private async generateFitting(
+        initial: { messages: WebLLMType.ChatCompletionMessageParam[]; knowledge: KnowledgeContext; dropped: number },
+        rebuild: () => { messages: WebLLMType.ChatCompletionMessageParam[]; knowledge: KnowledgeContext; dropped: number },
+        handler: (msgs: WebLLMType.ChatCompletionMessageParam[]) => Promise<string>,
+        onRebuilt: (request: { knowledge: KnowledgeContext; dropped: number }) => void,
+    ): Promise<string> {
+        let request = initial;
+        for (let attempt = 0; ; attempt++) {
+            try {
+                return await handler(request.messages);
+            } catch (error) {
+                const overflow = ChatEngineState.parseOverflow(error);
+                if (!overflow || attempt >= MAX_CONTEXT_RETRIES) throw error;
+                console.warn(`[mai] request needed ${overflow.needed} tokens (window ${overflow.window}); recalibrating and retrying`);
+                calibrateTokens(
+                    ChatEngineState.requestChars(request.messages),
+                    overflow.needed - request.messages.length * MESSAGE_OVERHEAD_TOKENS,
+                    true,
+                );
+                request = rebuild();
+                onRebuilt(request);
+            }
+        }
     }
 
     // Project of the open conversation (undefined = "No project").
@@ -669,7 +734,9 @@ export class ChatEngineState {
                 attachments: attachmentsForMessage.length > 0 ? attachmentsForMessage : undefined,
             };
 
-            const { messages: messagesToProcess, knowledge, dropped } = this.buildRequest(knowledgeGroups, this.promt, userMessage);
+            const query = this.promt;
+            const request = this.buildRequest(knowledgeGroups, query, userMessage);
+            const { knowledge, dropped } = request;
             if (knowledge.text) {
                 userMessage.ragContext = { files: knowledge.includedPaths, text: knowledge.text };
             }
@@ -699,7 +766,22 @@ export class ChatEngineState {
                 : (msgs: WebLLMType.ChatCompletionMessageParam[]) => this.handleFullResponse(msgs, onToolCallsCaptured);
 
             // Replies are stored as Markdown; MessageBubble renders them.
-            const fullReplyContent = await handler(messagesToProcess);
+            // The user message and reply placeholder are already appended: rebuilds exclude them.
+            const fullReplyContent = await this.generateFitting(
+                request,
+                () => this.buildRequest(knowledgeGroups, query, userMessage, 2),
+                handler,
+                (rebuilt) => {
+                    const messages = this.sessions.messages;
+                    const user = messages[messages.length - 2];
+                    user.ragContext = rebuilt.knowledge.text
+                        ? { files: rebuilt.knowledge.includedPaths, text: rebuilt.knowledge.text }
+                        : undefined;
+                    const reply = messages[messages.length - 1];
+                    reply.content = "";
+                    reply.contextNote = rebuilt.dropped > 0 ? { dropped: rebuilt.dropped } : undefined;
+                },
+            );
 
             const messages = this.sessions.messages;
             messages[messages.length - 1].content = fullReplyContent;
@@ -740,7 +822,8 @@ export class ChatEngineState {
             const settings = this.settingsState.settings;
             // Same knowledge selection as the user turn that triggered the tool call.
             const lastUser = [...this.sessions.messages].reverse().find((m) => m.role === "user");
-            const { messages: messagesToProcess } = this.buildRequest(await this.readKnowledgeGroups(), lastUser?.content ?? "");
+            const knowledgeGroups = await this.readKnowledgeGroups();
+            const request = this.buildRequest(knowledgeGroups, lastUser?.content ?? "");
 
             this.sessions.messages = [
                 ...this.sessions.messages,
@@ -762,7 +845,13 @@ export class ChatEngineState {
                 ? (msgs: WebLLMType.ChatCompletionMessageParam[]) => this.handleChunksResponse(msgs, onToolCallsCaptured)
                 : (msgs: WebLLMType.ChatCompletionMessageParam[]) => this.handleFullResponse(msgs, onToolCallsCaptured);
 
-            const fullReplyContent = await handler(messagesToProcess);
+            // The reply placeholder is already appended: rebuilds exclude it.
+            const fullReplyContent = await this.generateFitting(
+                request,
+                () => this.buildRequest(knowledgeGroups, lastUser?.content ?? "", undefined, 1),
+                handler,
+                () => { this.sessions.messages[this.sessions.messages.length - 1].content = ""; },
+            );
 
             const messages = this.sessions.messages;
             messages[messages.length - 1].content = fullReplyContent;
