@@ -10,6 +10,9 @@ import { calibrateTokens, estimateTokens, MESSAGE_OVERHEAD_TOKENS, REPLY_RESERVE
 
 // Automatic retries when a request turns out larger than the context window.
 const MAX_CONTEXT_RETRIES = 2;
+const DEFAULT_TEMPERATURE = 0.7;
+// Analysis quick actions: lower temperature = less echoing and fewer made-up details.
+const QUICK_ACTION_TEMPERATURE = 0.3;
 import type { ChatSessionsState } from "./chatSessionsState.svelte";
 import type { SettingsState } from "./settingsState.svelte";
 import type { AttachmentsState } from "./attachmentsState.svelte";
@@ -93,6 +96,8 @@ export class ChatEngineState {
 
     private webllm: typeof WebLLMType | undefined;
     private thinkingTicker: ReturnType<typeof setInterval> | undefined;
+    // Temperature for the request in progress (quick actions use a lower one); default 0.7.
+    private requestTemperature: number | undefined;
     private engine: WebLLMType.MLCEngine | undefined;
 
     constructor(
@@ -412,6 +417,7 @@ export class ChatEngineState {
         this.recordRequest(messagesToProcess);
         const reply = await this.engine!.chat.completions.create({
             stream: false,
+            temperature: this.requestTemperature ?? DEFAULT_TEMPERATURE,
             messages: messagesToProcess,
             ...(useTools ? { tools: getTools() as any } : {}),
         });
@@ -443,7 +449,7 @@ export class ChatEngineState {
         this.recordRequest(messagesToProcess);
         const chunks = await this.engine!.chat.completions.create({
             messages: messagesToProcess,
-            temperature: 0.7,
+            temperature: this.requestTemperature ?? DEFAULT_TEMPERATURE,
             stream: true,
             // The last chunk then carries the real prompt token count (and no choices).
             stream_options: { include_usage: true },
@@ -570,8 +576,15 @@ export class ChatEngineState {
             ? available - Math.min(historyTokens, Math.floor(available * 0.4)) - estimateTokens(header)
             : 0;
         const knowledge = buildKnowledgeContext(knowledgeGroups, query, knowledgeBudget);
-        const system = knowledge.text ? `${systemPrompt}${header}${knowledge.text}` : systemPrompt;
-        const knowledgeTokens = knowledge.text ? knowledge.tokens + estimateTokens(header) : 0;
+        // Mentioned files go right before the question (small models follow the user turn far
+        // better than a long system prompt); without a current message they stay in the system.
+        const mentionedInUser = !!(current && knowledge.mentionedText);
+        const systemKnowledge = mentionedInUser ? knowledge.text : knowledge.text + knowledge.mentionedText;
+        const system = systemKnowledge ? `${systemPrompt}${header}${systemKnowledge}` : systemPrompt;
+        if (current && mentionedInUser) {
+            current.content = `${t("llm.mentionedHeader")}\n${knowledge.mentionedText}\n${t("llm.messageHeader")}\n${current.content}`;
+        }
+        const knowledgeTokens = knowledge.tokens ? knowledge.tokens + estimateTokens(header) : 0;
 
         const fitted = fitHistory(history, ChatEngineState.apiTokens, available - knowledgeTokens);
         const keptTokens = fitted.kept.reduce((sum, m) => sum + ChatEngineState.apiTokens(m), 0);
@@ -712,6 +725,17 @@ export class ChatEngineState {
         }
     }
 
+    // Sends a prepared analysis prompt (quick actions) with a lower temperature.
+    async sendQuickAction(prompt: string): Promise<void> {
+        this.promt = prompt;
+        this.requestTemperature = QUICK_ACTION_TEMPERATURE;
+        try {
+            await this.processPromt();
+        } finally {
+            this.requestTemperature = undefined;
+        }
+    }
+
     async processPromt(): Promise<void> {
         const pendingAttachments = this.attachments.pendingAttachments;
         if (this.promt.trim().length === 0 && pendingAttachments.length === 0) return;
@@ -737,8 +761,8 @@ export class ChatEngineState {
             const query = this.promt;
             const request = this.buildRequest(knowledgeGroups, query, userMessage);
             const { knowledge, dropped } = request;
-            if (knowledge.text) {
-                userMessage.ragContext = { files: knowledge.includedPaths, text: knowledge.text };
+            if (knowledge.text || knowledge.mentionedText) {
+                userMessage.ragContext = { files: knowledge.includedPaths, text: knowledge.mentionedText + knowledge.text };
             }
 
             this.promt = "";
@@ -774,8 +798,8 @@ export class ChatEngineState {
                 (rebuilt) => {
                     const messages = this.sessions.messages;
                     const user = messages[messages.length - 2];
-                    user.ragContext = rebuilt.knowledge.text
-                        ? { files: rebuilt.knowledge.includedPaths, text: rebuilt.knowledge.text }
+                    user.ragContext = rebuilt.knowledge.text || rebuilt.knowledge.mentionedText
+                        ? { files: rebuilt.knowledge.includedPaths, text: rebuilt.knowledge.mentionedText + rebuilt.knowledge.text }
                         : undefined;
                     const reply = messages[messages.length - 1];
                     reply.content = "";

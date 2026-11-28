@@ -5,7 +5,17 @@
     import type { SettingsState } from "$lib/state/settingsState.svelte";
     import { modelDisplayName } from "$lib/models";
     import { sizeToString } from "$lib/utils/format";
-    import { t } from "$lib/i18n/index.svelte";
+    import { t, type TranslationKey } from "$lib/i18n/index.svelte";
+    import { findMentions } from "$lib/context/mentions";
+    import { isSubtitlePath } from "$lib/context/compact";
+
+    // Quick actions offered when the message mentions a subtitle file.
+    const quickActions: { label: TranslationKey; prompt: TranslationKey; icon: string }[] = [
+        { label: "quick.review", prompt: "quick.reviewPrompt", icon: "fa-spell-check" },
+        { label: "quick.summary", prompt: "quick.summaryPrompt", icon: "fa-list-ul" },
+        { label: "quick.names", prompt: "quick.namesPrompt", icon: "fa-user-tag" },
+        { label: "quick.natural", prompt: "quick.naturalPrompt", icon: "fa-comments" },
+    ];
 
     const maxTextareaHeightPx = 160;
 
@@ -64,6 +74,15 @@
     }
 
     // Context usage estimate shown under the bar.
+    // Files mentioned in the message being written.
+    const mentionedPaths = $derived(findMentions(engine.promt, engine.mentionablePaths).map((m) => m.path));
+    const mentionedSubtitle = $derived(mentionedPaths.find((p) => isSubtitlePath(p)));
+
+    function runQuickAction(promptKey: TranslationKey): void {
+        if (!mentionedSubtitle || disabled) return;
+        void engine.sendQuickAction(t(promptKey, { path: mentionedSubtitle }));
+    }
+
     const usage = $derived(engine.estimateUsage(engine.promt));
     const usageRatio = $derived(usage.window > 0 ? usage.used / usage.window : 0);
 
@@ -137,6 +156,23 @@
                 <button type="button" class="btn btn-primary btn-xs" onclick={() => engine.loadModel()}>
                     {t("welcome.inlineDownload")}
                 </button>
+            </div>
+        {/if}
+
+        {#if mentionedSubtitle && !disabled}
+            <div class="mb-2 px-1 space-y-1.5" role="group" aria-label={t("quick.title", { name: mentionedSubtitle.split("/").pop() ?? mentionedSubtitle })}>
+                <p class="text-xs text-outline truncate">{t("quick.title", { name: mentionedSubtitle.split("/").pop() ?? mentionedSubtitle })}</p>
+                <div class="flex flex-wrap gap-1.5">
+                    {#each quickActions as action (action.label)}
+                        <button
+                            type="button"
+                            class="btn btn-xs rounded-full btn-ghost border border-outline-variant/60 gap-1.5"
+                            onclick={() => runQuickAction(action.prompt)}
+                        >
+                            <i class="fa-solid {action.icon}" aria-hidden="true"></i> {t(action.label)}
+                        </button>
+                    {/each}
+                </div>
             </div>
         {/if}
 

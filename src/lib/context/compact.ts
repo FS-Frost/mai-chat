@@ -86,6 +86,10 @@ const compactors: Record<string, (text: string) => string | null> = {
     vtt: compactSrtOrVtt,
 };
 
+export function isSubtitlePath(path: string): boolean {
+    return (path.split(".").pop()?.toLowerCase() ?? "") in compactors;
+}
+
 // Returns the compacted text for supported formats, or the original text otherwise.
 export function compactForContext(path: string, text: string): string {
     const extension = path.split(".").pop()?.toLowerCase() ?? "";
