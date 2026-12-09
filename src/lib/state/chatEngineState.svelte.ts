@@ -2,12 +2,13 @@ import type * as WebLLMType from "@mlc-ai/web-llm";
 import { tick } from "svelte";
 import { getTools, type ChatMessage } from "$lib/types/chat";
 import { InitProgress } from "$lib/types/settings";
-import { defaultModelKey, effectiveContextWindow, findModel, findModelById, modelDisplayName, resolveVariant, type ModelEntry } from "$lib/models";
+import { defaultModelKey, effectiveContextWindow, findModel, findModelById, modelDisplayName, models, paramsBillions, resolveVariant, type ModelEntry } from "$lib/models";
+import { device } from "$lib/hardware/deviceState.svelte";
 import { buildKnowledgeContext, type KnowledgeContext, type KnowledgeGroup } from "$lib/context/knowledge";
 import { fitHistory } from "$lib/context/history";
 import { stripThinking } from "$lib/context/thinking";
 import { calibrateTokens, estimateTokens, getCharsPerToken, MESSAGE_OVERHEAD_TOKENS, REPLY_RESERVE_TOKENS } from "$lib/context/tokens";
-import { FEED_START_CHARS_PER_TOKEN, singleShotTokens, stepTokens, takePart } from "$lib/context/feeding";
+import { FEED_START_CHARS_PER_TOKEN, prefillCost, singleShotTokens, stepTokens, takePart } from "$lib/context/feeding";
 import { findMentions } from "$lib/context/mentions";
 
 // Automatic retries when a request turns out larger than the context window.
@@ -117,6 +118,13 @@ export class ChatEngineState {
         sessionLength: number;
     } | null = null;
     private engine: WebLLMType.MLCEngine | undefined;
+    // Requests completed since the model was loaded: the first one includes shader compilation, so
+    // its speeds aren't measurements of the device.
+    private requestsSinceLoad = 0;
+    // The prefill the GPU is working on (until the first token arrives), to learn from a GPU loss.
+    private prefillInFlight: { cost: number; paramsB: number } | null = null;
+    // Set by the fed flow right before calling the reply handler (see startRequestPrefill).
+    private prefillHint: { newTokens: number; contextTokens: number } | null = null;
 
     constructor(
         private sessions: ChatSessionsState,
@@ -160,11 +168,70 @@ export class ChatEngineState {
         }
 
         if (this.isDeviceLostError(rawMessage)) {
+            // Lost while prefilling: this device can't take steps that big; feed smaller next time.
+            if (this.prefillInFlight) {
+                device.recordPrefillLoss(this.prefillInFlight.cost, this.prefillInFlight.paramsB);
+            }
+            this.prefillInFlight = null;
             this.loadedModel = "";
             return t("engine.deviceLost");
         }
 
+        this.prefillInFlight = null;
         return t("engine.processError", { msg: rawMessage });
+    }
+
+    // Marks the start of a prefill of `newTokens` over `contextTokens` already cached.
+    private startPrefill(newTokens: number, contextTokens = 0): void {
+        this.prefillInFlight = { cost: prefillCost(newTokens, contextTokens), paramsB: paramsBillions(this.selectedEntry) };
+    }
+
+    // Prefill of a whole request: what the fed flow said it adds (only the question over the files
+    // already read), or else the whole request (web-llm may reuse part of it: an upper bound).
+    private startRequestPrefill(messages: WebLLMType.ChatCompletionMessageParam[]): void {
+        const hint = this.prefillHint;
+        this.prefillHint = null;
+        if (hint) this.startPrefill(hint.newTokens, hint.contextTokens);
+        else this.startPrefill(ChatEngineState.requestTokens(messages));
+    }
+
+    private static requestTokens(messages: WebLLMType.ChatCompletionMessageParam[]): number {
+        return messages.reduce((sum, m) => sum + ChatEngineState.apiTokens(m), 0);
+    }
+
+    // Speeds web-llm reports for a request (usage.extra) -> this device's measurements. Skips the
+    // first request after loading (shader compilation) and samples too short to mean anything.
+    private recordSpeeds(usage: WebLLMType.CompletionUsage | undefined): void {
+        if (!usage) return;
+        const warm = this.requestsSinceLoad > 0;
+        this.requestsSinceLoad++;
+        const entry = findModelById(this.loadedModel);
+        if (!warm || !entry || !usage.extra) return;
+        device.recordSpeeds(entry, {
+            decode: usage.completion_tokens >= 16 ? usage.extra.decode_tokens_per_s : undefined,
+            prefill: usage.prompt_tokens >= 128 ? usage.extra.prefill_tokens_per_s : undefined,
+        });
+    }
+
+    // Until the user picks a model, select the general model that suits this device (or a catalog
+    // model already downloaded, so nothing is downloaded again).
+    suggestModelForDevice(): void {
+        const settings = this.settingsState.settings;
+        if (settings.modelChosen) return;
+        const recommended = device.recommendedFor("general") ?? findModel(defaultModelKey)!;
+        const downloaded = models.filter((m) => this.cachedModels.includes(resolveVariant(m, this.supportsF16).id));
+        let pick: ModelEntry;
+        if (downloaded.length === 0) {
+            pick = recommended;
+        } else if (downloaded.some((m) => m.key === settings.selectedModel)) {
+            return;
+        } else {
+            pick = downloaded.find((m) => m.key === recommended.key) ?? downloaded[0];
+        }
+        if (pick.key === settings.selectedModel) return;
+        settings.selectedModel = pick.key;
+        this.settingsState.save();
+        console.log(`[mai] suggested model for this device: ${pick.key}`);
     }
 
     // Error messages are flagged so they render as error bubbles and are never sent to the model.
@@ -265,6 +332,11 @@ export class ChatEngineState {
                 architecture: info.architecture ?? "",
                 description: info.description ?? "",
             };
+            // Classifies the device and restores what was measured on this GPU before.
+            device.setAdapter({
+                ...this.gpuInfo,
+                isFallback: Boolean(info.isFallbackAdapter ?? adapter.isFallbackAdapter),
+            });
         } catch (error) {
             console.warn("Failed to read GPU adapter info", error);
             this.gpuInfo = "none";
@@ -299,6 +371,7 @@ export class ChatEngineState {
     }
 
     async loadModel(): Promise<void> {
+        let loadingParams = 0;
         try {
             // Resolve the f16/f32 variant first: it depends on the GPU's features.
             if (this.supportsF16 === null) {
@@ -314,6 +387,7 @@ export class ChatEngineState {
 
             await this.preloadWebllm();
 
+            loadingParams = paramsBillions(this.selectedEntry);
             this.loadingModel = true;
             this.downloadProgress = 0;
 
@@ -360,6 +434,8 @@ export class ChatEngineState {
             );
             this.loadedContext = contextWindow;
             this.kvState = null;
+            this.requestsSinceLoad = 0;
+            device.recordLoaded(loadingParams);
 
             this.infoMessage = "";
             this.downloadProgress = 0;
@@ -371,6 +447,10 @@ export class ChatEngineState {
             this.startThinkingTicker();
         } catch (error) {
             const rawMessage = error instanceof Error ? error.message : String(error);
+            // Losing the GPU while loading usually means the model doesn't fit in its memory.
+            if (loadingParams > 0 && this.isDeviceLostError(rawMessage)) {
+                device.recordLoadFailure(loadingParams);
+            }
             const msg = this.isNoAdapterError(rawMessage)
                 ? t("engine.noAdapter")
                 : this.isDeviceLostError(rawMessage)
@@ -436,13 +516,16 @@ export class ChatEngineState {
     ): Promise<string> {
         const useTools = this.selectedEntry.category === "tools";
         this.recordRequest(messagesToProcess);
+        this.startRequestPrefill(messagesToProcess);
         const reply = await this.engine!.chat.completions.create({
             stream: false,
             temperature: this.requestTemperature ?? DEFAULT_TEMPERATURE,
             messages: messagesToProcess,
             ...(useTools ? { tools: getTools() as any } : {}),
         });
+        this.prefillInFlight = null;
         this.learnFromUsage(messagesToProcess, reply.usage?.prompt_tokens);
+        this.recordSpeeds(reply.usage);
 
         if (reply.choices.length === 0) {
             return "";
@@ -468,6 +551,7 @@ export class ChatEngineState {
 
         const useTools = this.selectedEntry.category === "tools";
         this.recordRequest(messagesToProcess);
+        this.startRequestPrefill(messagesToProcess);
         const chunks = await this.engine!.chat.completions.create({
             messages: messagesToProcess,
             temperature: this.requestTemperature ?? DEFAULT_TEMPERATURE,
@@ -482,8 +566,11 @@ export class ChatEngineState {
         let accumulatedToolCalls: any[] = [];
 
         for await (const chunk of chunks) {
+            // The first chunk means the prefill is over.
+            this.prefillInFlight = null;
             if (chunk.usage) {
                 this.learnFromUsage(messagesToProcess, chunk.usage.prompt_tokens);
+                this.recordSpeeds(chunk.usage);
             }
             if (this.stopStreaming) {
                 break;
@@ -672,6 +759,7 @@ export class ChatEngineState {
         const kv = this.kvState!;
         const question: WebLLMType.ChatCompletionMessageParam = { role: "user", content: userMessage.content };
         const messages = [...kv.messages, question];
+        this.prefillHint = { newTokens: ChatEngineState.apiTokens(question), contextTokens: kv.tokens };
         const reply = await handler(messages);
         this.kvState = {
             ...kv,
@@ -722,6 +810,7 @@ export class ChatEngineState {
         let messages: WebLLMType.ChatCompletionMessageParam[];
         if (reusable) {
             messages = [...this.kvState!.messages, question];
+            this.prefillHint = { newTokens: ChatEngineState.apiTokens(question), contextTokens: this.kvState!.tokens };
         } else {
             this.kvState = null;
             // History must fit in the first step together with the system prompt.
@@ -756,14 +845,20 @@ export class ChatEngineState {
                 messages.push({ role: "user", content });
                 let reply: WebLLMType.ChatCompletion;
                 try {
+                    // The first step prefills everything sent so far; later ones only the new part.
+                    if (done === 0) this.startPrefill(ChatEngineState.requestTokens(messages));
+                    else this.startPrefill(ChatEngineState.apiTokens(messages[messages.length - 1]), contextTokens);
                     reply = await this.engine!.chat.completions.create({
                         messages,
                         temperature: 0,
                         max_tokens: 1,
                         ...(useTools ? { tools: getTools() as any } : {}),
                     });
+                    this.prefillInFlight = null;
+                    this.recordSpeeds(reply.usage);
                 } catch (error) {
                     if (!ChatEngineState.parseOverflow(error)) throw error;
+                    this.prefillInFlight = null;
                     messages.pop();
                     break;
                 }
@@ -792,6 +887,7 @@ export class ChatEngineState {
                 placeholder.contextNote = { dropped: placeholder.contextNote?.dropped ?? 0, readPercent };
             }
             messages.push(question);
+            this.prefillHint = { newTokens: ChatEngineState.apiTokens(question), contextTokens };
         }
 
         const reply = await handler(messages);

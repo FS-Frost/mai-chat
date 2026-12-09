@@ -113,8 +113,11 @@
         settings.load();
         settings.applyLanguage();
         engine.detectWebgpu();
-        // Resolves the f16/f32 model variants before checking which are downloaded.
-        engine.detectGpuInfo().then(() => engine.refreshCachedModels());
+        // Resolves the f16/f32 model variants before checking which are downloaded, then suggests
+        // the model that suits this device (until the user picks one).
+        engine.detectGpuInfo()
+            .then(() => engine.refreshCachedModels())
+            .then(() => engine.suggestModelForDevice());
         sidebarOpen = window.innerWidth >= 768; // Open on desktop initially
         speech.loadVoices(settings.settings);
         if (typeof window.speechSynthesis !== "undefined") {

@@ -12,6 +12,8 @@
     } from "$lib/models";
     import { sizeToString } from "$lib/utils/format";
     import { t, type TranslationKey } from "$lib/i18n/index.svelte";
+    import { device } from "$lib/hardware/deviceState.svelte";
+    import { formatTokensPerS, speedClass, type EstimateSource, type SpeedClass } from "$lib/hardware/profile";
 
     let {
         settings,
@@ -45,6 +47,36 @@
         tools: "fa-screwdriver-wrench",
     };
 
+    const speedLabel: Record<SpeedClass, TranslationKey> = {
+        fast: "catalog.speedFast",
+        ok: "catalog.speedOk",
+        slow: "catalog.speedSlow",
+    };
+    const speedDot: Record<SpeedClass, string> = {
+        fast: "bg-success",
+        ok: "bg-warning",
+        slow: "bg-error",
+    };
+    const speedTitle: Record<EstimateSource, TranslationKey> = {
+        measured: "catalog.speedMeasured",
+        derived: "catalog.speedDerived",
+        guess: "catalog.speedGuess",
+    };
+
+    // Recommended model of each category for this device (the largest that runs smoothly here).
+    const recommended = $derived(new Set(
+        modelCategories.map((c) => device.recommendedFor(c)?.key).filter((k): k is string => !!k),
+    ));
+
+    function speedOf(entry: ModelEntry) {
+        const estimate = device.estimateDecode(entry);
+        return {
+            text: t("catalog.speed", { n: formatTokensPerS(estimate.tokensPerS) }),
+            cls: speedClass(estimate.tokensPerS),
+            title: t(speedTitle[estimate.source]),
+        };
+    }
+
     function normalize(s: string): string {
         return s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
     }
@@ -75,6 +107,7 @@
     function select(entry: ModelEntry): void {
         if (disabled || settings.settings.selectedModel === entry.key) return;
         settings.settings.selectedModel = entry.key;
+        settings.settings.modelChosen = true;
         engine.handleSelectedModelUpdated();
     }
 </script>
@@ -99,6 +132,11 @@
         </label>
     </div>
 
+    <p class="text-xs text-outline leading-relaxed px-1">
+        {t("catalog.deviceHint", { device: t(`device.class.${device.profile.gpuClass}` as TranslationKey) })}
+        {device.hasMeasurements ? t("catalog.deviceHintMeasured") : t("catalog.deviceHintGuess")}
+    </p>
+
     <div class="space-y-4" role="radiogroup" aria-label={t("model.model")}>
         {#each groups as group (group.category)}
             <div class="space-y-1.5">
@@ -110,6 +148,7 @@
                 <div class="rounded-2xl glass-card divide-y divide-outline-variant/20 overflow-hidden">
                     {#each group.entries as entry (entry.key)}
                         {@const selected = settings.settings.selectedModel === entry.key}
+                        {@const speed = speedOf(entry)}
                         <button
                             type="button"
                             role="radio"
@@ -128,8 +167,11 @@
                                 <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
                                     <span class="text-sm font-semibold text-base-content">{entry.name}</span>
                                     <span class="text-xs font-mono text-base-content/80">{entry.params}</span>
+                                    {#if recommended.has(entry.key)}
+                                        <span class="badge badge-sm badge-primary" title={t("catalog.recommendedTitle")}>{t("catalog.tag.recommended")}</span>
+                                    {/if}
                                     {#each entry.tags ?? [] as tag (tag)}
-                                        <span class="badge badge-sm {tag === 'recommended' ? 'badge-primary' : 'badge-ghost'}">{t(`catalog.tag.${tag}` as TranslationKey)}</span>
+                                        <span class="badge badge-sm badge-ghost">{t(`catalog.tag.${tag}` as TranslationKey)}</span>
                                     {/each}
                                     {#if isDownloaded(entry)}
                                         <span class="badge badge-sm badge-success gap-1">
@@ -138,7 +180,14 @@
                                     {/if}
                                 </span>
                             </span>
-                            <span class="text-xs font-mono text-outline shrink-0">{t("catalog.vram", { size: vramFor(entry) })}</span>
+                            <span class="flex flex-col items-end gap-0.5 shrink-0 text-right">
+                                <span class="flex items-center gap-1.5 text-xs text-base-content/80" title={speed.title}>
+                                    <span class="w-2 h-2 rounded-full {speedDot[speed.cls]}" aria-hidden="true"></span>
+                                    <span class="font-mono">{speed.text}</span>
+                                    <span>· {t(speedLabel[speed.cls])}</span>
+                                </span>
+                                <span class="text-xs font-mono text-outline">{t("catalog.vram", { size: vramFor(entry) })}</span>
+                            </span>
                         </button>
                     {/each}
                 </div>

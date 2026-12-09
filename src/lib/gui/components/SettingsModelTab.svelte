@@ -1,12 +1,14 @@
 <script lang="ts">
     import ModelPicker from "$lib/gui/components/ModelPicker.svelte";
-    import { availableContextWindows, contextWindowOptions, estimateVramMB, findModelById, modelDisplayName, paramsBillions } from "$lib/models";
+    import { availableContextWindows, contextWindowOptions, estimateVramMB, findModel, findModelById, modelDisplayName, paramsBillions } from "$lib/models";
+    import { device } from "$lib/hardware/deviceState.svelte";
+    import { formatTokensPerS } from "$lib/hardware/profile";
     import { singleShotTokens } from "$lib/context/feeding";
     import { sizeToString } from "$lib/utils/format";
     import type { SettingsState } from "$lib/state/settingsState.svelte";
     import type { ChatEngineState } from "$lib/state/chatEngineState.svelte";
     import type { ConfirmModalState } from "$lib/state/confirmModalState.svelte";
-    import { t } from "$lib/i18n/index.svelte";
+    import { t, type TranslationKey } from "$lib/i18n/index.svelte";
 
     let {
         settings,
@@ -35,6 +37,19 @@
         if (gpu === "none") return t("model.gpuNone");
         const parts = [gpu.vendor.toUpperCase(), gpu.architecture, gpu.description].filter(Boolean);
         return parts.length > 0 ? parts.join(" · ") : t("model.gpuUnknown");
+    });
+
+    // Speeds measured on this device, per model used here.
+    const measuredSpeeds = $derived.by(() => {
+        const { decode, prefill } = device.measurements;
+        return Object.entries(decode).flatMap(([key, tps]) => {
+            const model = findModel(key);
+            if (!model) return [];
+            const name = modelDisplayName(model);
+            return [prefill[key]
+                ? t("model.deviceSpeedRowPrefill", { model: name, decode: formatTokensPerS(tps), prefill: formatTokensPerS(prefill[key]) })
+                : t("model.deviceSpeedRow", { model: name, decode: formatTokensPerS(tps) })];
+        });
     });
 
     function messageText(content: unknown): string {
@@ -181,6 +196,35 @@
                     <span class="font-mono text-sm text-base-content break-all" aria-live="polite">{gpuLabel}</span>
                 </div>
                 <p class="text-xs text-outline leading-relaxed">{t("model.gpuHint")}</p>
+            </div>
+            <div class="px-4 py-3 space-y-3">
+                <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+                    <dt class="text-outline">{t("model.deviceClass")}</dt>
+                    <dd class="text-base-content">{t(`device.class.${device.profile.gpuClass}` as TranslationKey)}</dd>
+                    <dt class="text-outline">{t("model.deviceReadOnce")}</dt>
+                    <dd class="font-mono text-base-content">{t("model.deviceReadOnceValue", { tokens: singleShotTokens(paramsBillions(entry)), model: modelDisplayName(entry) })}</dd>
+                </dl>
+                <div class="space-y-1">
+                    <span class="text-sm text-outline">{t("model.deviceSpeeds")}</span>
+                    {#if measuredSpeeds.length > 0}
+                        <ul class="space-y-0.5 text-xs font-mono text-base-content">
+                            {#each measuredSpeeds as row (row)}
+                                <li>{row}</li>
+                            {/each}
+                        </ul>
+                    {:else}
+                        <p class="text-xs text-outline leading-relaxed">{t("model.deviceSpeedsNone")}</p>
+                    {/if}
+                </div>
+                {#if device.measurements.learnedPrefillScale !== null}
+                    <p class="text-xs text-outline leading-relaxed">{t("model.deviceLearned")}</p>
+                {/if}
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-xs text-outline leading-relaxed">{t("model.deviceResetDesc")}</span>
+                    <button type="button" class="btn btn-ghost btn-xs border border-outline-variant/50" onclick={() => device.reset()}>
+                        {t("model.deviceReset")}
+                    </button>
+                </div>
             </div>
             <dl class="px-4 py-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
                 <dt class="text-outline">{t("model.contextWindowActive")}</dt>

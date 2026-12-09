@@ -13,7 +13,8 @@ import { maxUsefulContext } from "./context/feeding";
 // - maxContext is the model's supported window, capped at 32768.
 
 export type ModelCategory = "code" | "reasoning" | "general" | "tools";
-export type ModelTag = "recommended" | "fast" | "best";
+// "Recommended" and the speed of each model depend on the device: see src/lib/hardware.
+export type ModelTag = "best";
 
 export interface ModelEntry {
     key: string;
@@ -46,15 +47,15 @@ export const defaultModelKey = "qwen2.5-0.5b";
 
 export const models: ModelEntry[] = [
     // Code
-    { key: "qwen2.5-coder-0.5b", name: "Qwen2.5 Coder", params: "0.5B", category: "code", id16: "Qwen2.5-Coder-0.5B-Instruct-q4f16_1-MLC", id32: "Qwen2.5-Coder-0.5B-Instruct-q4f32_1-MLC", vram16: 945, vram32: 1060, maxContext: 32768, kvBytesPerToken: 12288, tags: ["fast"] },
-    { key: "qwen2.5-coder-1.5b", name: "Qwen2.5 Coder", params: "1.5B", category: "code", id16: "Qwen2.5-Coder-1.5B-Instruct-q4f16_1-MLC", id32: "Qwen2.5-Coder-1.5B-Instruct-q4f32_1-MLC", vram16: 1630, vram32: 1889, maxContext: 32768, kvBytesPerToken: 28672, tags: ["recommended"] },
+    { key: "qwen2.5-coder-0.5b", name: "Qwen2.5 Coder", params: "0.5B", category: "code", id16: "Qwen2.5-Coder-0.5B-Instruct-q4f16_1-MLC", id32: "Qwen2.5-Coder-0.5B-Instruct-q4f32_1-MLC", vram16: 945, vram32: 1060, maxContext: 32768, kvBytesPerToken: 12288 },
+    { key: "qwen2.5-coder-1.5b", name: "Qwen2.5 Coder", params: "1.5B", category: "code", id16: "Qwen2.5-Coder-1.5B-Instruct-q4f16_1-MLC", id32: "Qwen2.5-Coder-1.5B-Instruct-q4f32_1-MLC", vram16: 1630, vram32: 1889, maxContext: 32768, kvBytesPerToken: 28672 },
     { key: "qwen2.5-coder-3b", name: "Qwen2.5 Coder", params: "3B", category: "code", id16: "Qwen2.5-Coder-3B-Instruct-q4f16_1-MLC", id32: "Qwen2.5-Coder-3B-Instruct-q4f32_1-MLC", vram16: 2505, vram32: 2894, maxContext: 32768, kvBytesPerToken: 36864 },
     { key: "qwen2.5-coder-7b", name: "Qwen2.5 Coder", params: "7B", category: "code", id16: "Qwen2.5-Coder-7B-Instruct-q4f16_1-MLC", id32: "Qwen2.5-Coder-7B-Instruct-q4f32_1-MLC", vram16: 5107, vram32: 5900, maxContext: 32768, kvBytesPerToken: 57344, tags: ["best"] },
 
     // Reasoning
-    { key: "qwen3-0.6b", name: "Qwen3", params: "0.6B", category: "reasoning", id16: "Qwen3-0.6B-q4f16_1-MLC", id32: "Qwen3-0.6B-q4f32_1-MLC", vram16: 1403, vram32: 1925, maxContext: 32768, kvBytesPerToken: 114688, thinks: true, tags: ["fast"] },
+    { key: "qwen3-0.6b", name: "Qwen3", params: "0.6B", category: "reasoning", id16: "Qwen3-0.6B-q4f16_1-MLC", id32: "Qwen3-0.6B-q4f32_1-MLC", vram16: 1403, vram32: 1925, maxContext: 32768, kvBytesPerToken: 114688, thinks: true },
     { key: "qwen3-1.7b", name: "Qwen3", params: "1.7B", category: "reasoning", id16: "Qwen3-1.7B-q4f16_1-MLC", id32: "Qwen3-1.7B-q4f32_1-MLC", vram16: 2037, vram32: 2635, maxContext: 32768, kvBytesPerToken: 114688, thinks: true },
-    { key: "qwen3-4b", name: "Qwen3", params: "4B", category: "reasoning", id16: "Qwen3-4B-q4f16_1-MLC", id32: "Qwen3-4B-q4f32_1-MLC", vram16: 3432, vram32: 4328, maxContext: 32768, kvBytesPerToken: 147456, thinks: true, tags: ["recommended"] },
+    { key: "qwen3-4b", name: "Qwen3", params: "4B", category: "reasoning", id16: "Qwen3-4B-q4f16_1-MLC", id32: "Qwen3-4B-q4f32_1-MLC", vram16: 3432, vram32: 4328, maxContext: 32768, kvBytesPerToken: 147456, thinks: true },
     { key: "qwen3-8b", name: "Qwen3", params: "8B", category: "reasoning", id16: "Qwen3-8B-q4f16_1-MLC", id32: "Qwen3-8B-q4f32_1-MLC", vram16: 5696, vram32: 6853, maxContext: 32768, kvBytesPerToken: 147456, thinks: true, tags: ["best"] },
     { key: "qwen3.5-0.8b", name: "Qwen3.5", params: "0.8B", category: "reasoning", id16: "Qwen3.5-0.8B-q4f16_1-MLC", id32: "Qwen3.5-0.8B-q4f32_1-MLC", vram16: 1629, vram32: 1894, maxContext: 32768, kvBytesPerToken: 49152, thinks: true },
     { key: "qwen3.5-2b", name: "Qwen3.5", params: "2B", category: "reasoning", id16: "Qwen3.5-2B-q4f16_1-MLC", id32: "Qwen3.5-2B-q4f32_1-MLC", vram16: 2245, vram32: 2592, maxContext: 32768, kvBytesPerToken: 49152, thinks: true },
@@ -62,16 +63,16 @@ export const models: ModelEntry[] = [
     { key: "qwen3.5-9b", name: "Qwen3.5", params: "9B", category: "reasoning", id16: "Qwen3.5-9B-q4f16_1-MLC", id32: "Qwen3.5-9B-q4f32_1-MLC", vram16: 6433, vram32: 7545, maxContext: 32768, kvBytesPerToken: 131072, thinks: true },
 
     // General
-    { key: "qwen2.5-0.5b", name: "Qwen2.5", params: "0.5B", category: "general", id16: "Qwen2.5-0.5B-Instruct-q4f16_1-MLC", id32: "Qwen2.5-0.5B-Instruct-q4f32_1-MLC", vram16: 945, vram32: 1060, maxContext: 32768, kvBytesPerToken: 12288, tags: ["fast"] },
+    { key: "qwen2.5-0.5b", name: "Qwen2.5", params: "0.5B", category: "general", id16: "Qwen2.5-0.5B-Instruct-q4f16_1-MLC", id32: "Qwen2.5-0.5B-Instruct-q4f32_1-MLC", vram16: 945, vram32: 1060, maxContext: 32768, kvBytesPerToken: 12288 },
     { key: "qwen2.5-1.5b", name: "Qwen2.5", params: "1.5B", category: "general", id16: "Qwen2.5-1.5B-Instruct-q4f16_1-MLC", id32: "Qwen2.5-1.5B-Instruct-q4f32_1-MLC", vram16: 1630, vram32: 1889, maxContext: 32768, kvBytesPerToken: 28672 },
-    { key: "qwen2.5-3b", name: "Qwen2.5", params: "3B", category: "general", id16: "Qwen2.5-3B-Instruct-q4f16_1-MLC", id32: "Qwen2.5-3B-Instruct-q4f32_1-MLC", vram16: 2505, vram32: 2894, maxContext: 32768, kvBytesPerToken: 36864, tags: ["recommended"] },
+    { key: "qwen2.5-3b", name: "Qwen2.5", params: "3B", category: "general", id16: "Qwen2.5-3B-Instruct-q4f16_1-MLC", id32: "Qwen2.5-3B-Instruct-q4f32_1-MLC", vram16: 2505, vram32: 2894, maxContext: 32768, kvBytesPerToken: 36864 },
     { key: "qwen2.5-7b", name: "Qwen2.5", params: "7B", category: "general", id16: "Qwen2.5-7B-Instruct-q4f16_1-MLC", id32: "Qwen2.5-7B-Instruct-q4f32_1-MLC", vram16: 5107, vram32: 5900, maxContext: 32768, kvBytesPerToken: 57344, tags: ["best"] },
     { key: "llama-3.2-1b", name: "Llama 3.2", params: "1B", category: "general", id16: "Llama-3.2-1B-Instruct-q4f16_1-MLC", id32: "Llama-3.2-1B-Instruct-q4f32_1-MLC", vram16: 879, vram32: 1129, maxContext: 32768, kvBytesPerToken: 32768 },
     { key: "llama-3.2-3b", name: "Llama 3.2", params: "3B", category: "general", id16: "Llama-3.2-3B-Instruct-q4f16_1-MLC", id32: "Llama-3.2-3B-Instruct-q4f32_1-MLC", vram16: 2264, vram32: 2952, maxContext: 32768, kvBytesPerToken: 114688 },
     { key: "llama-3.1-8b", name: "Llama 3.1", params: "8B", category: "general", id16: "Llama-3.1-8B-Instruct-q4f16_1-MLC", id32: "Llama-3.1-8B-Instruct-q4f32_1-MLC", vram16: 5001, vram32: 6101, maxContext: 32768, kvBytesPerToken: 131072 },
 
     // Tools (web-llm native function calling: interactive forms)
-    { key: "hermes-2-pro-llama-3-8b", name: "Hermes 2 Pro (Llama 3)", params: "8B", category: "tools", id16: "Hermes-2-Pro-Llama-3-8B-q4f16_1-MLC", id32: "Hermes-2-Pro-Llama-3-8B-q4f32_1-MLC", vram16: 4976, vram32: 6051, maxContext: 8192, kvBytesPerToken: 131072, tags: ["recommended"] },
+    { key: "hermes-2-pro-llama-3-8b", name: "Hermes 2 Pro (Llama 3)", params: "8B", category: "tools", id16: "Hermes-2-Pro-Llama-3-8B-q4f16_1-MLC", id32: "Hermes-2-Pro-Llama-3-8B-q4f32_1-MLC", vram16: 4976, vram32: 6051, maxContext: 8192, kvBytesPerToken: 131072 },
     { key: "hermes-2-pro-mistral-7b", name: "Hermes 2 Pro (Mistral)", params: "7B", category: "tools", id16: "Hermes-2-Pro-Mistral-7B-q4f16_1-MLC", id32: null, vram16: 4033, vram32: null, maxContext: 8192, kvBytesPerToken: 131072 },
 ];
 

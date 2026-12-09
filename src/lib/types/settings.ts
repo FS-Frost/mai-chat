@@ -32,6 +32,8 @@ const ContextWindow = z
 export const Settings = z.object({
     // Catalog key; older saves held a web-llm id and are migrated in SettingsState.load.
     selectedModel: z.string().default(defaultModel),
+    // The user picked the model; until then the app suggests one for the device (suggestModelForDevice).
+    modelChosen: z.boolean().default(false),
     // Requested window in tokens; the engine caps it at the model's maxContext.
     contextWindow: ContextWindow.default(defaultContextWindow),
     // "" means: use the default prompt of the active language (see effectiveSystemPrompt).
@@ -55,6 +57,7 @@ export type Settings = z.infer<typeof Settings>;
 
 export const defaultSettings: Settings = {
     selectedModel: defaultModel,
+    modelChosen: false,
     contextWindow: defaultContextWindow,
     systemMessageContent: "",
     theme: "system",

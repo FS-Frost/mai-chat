@@ -41,6 +41,11 @@ export class SettingsState {
                 if (!findModel(loaded.selectedModel)) {
                     loaded.selectedModel = findModelById(loaded.selectedModel)?.key ?? defaultModel;
                 }
+                // Saves from before per-device suggestions: a model other than the default was
+                // picked by the user, so don't replace it with a suggestion.
+                if (maybeSettings?.modelChosen === undefined && loaded.selectedModel !== defaultModel) {
+                    loaded.modelChosen = true;
+                }
                 this.settings = loaded;
                 console.log("settings loaded", this.settings);
                 return;

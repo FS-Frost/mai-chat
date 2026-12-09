@@ -3,7 +3,7 @@
 // Why: web-llm prefills in fixed 2048-token chunks, and on Windows a GPU submission that takes
 // more than ~2 s trips the driver timeout (TDR) -> DXGI_ERROR_DEVICE_HUNG / "Device was lost".
 // A prefill step's cost grows with (new tokens) x (tokens already in context), and with model size.
-// Measured (NVIDIA Ampere notebook GPU):
+// Measured (NVIDIA Ampere notebook GPU; other GPUs scale the budget, see setPrefillScaleSource):
 //   - Qwen2.5 0.5B: a single ~7k-token prompt is fine, ~9k crashes.
 //   - Qwen2.5 3B: a single ~1.3k-token prompt is fine, ~2.3k crashes; fed in ~300-token steps it
 //     handled ~3.6k tokens (each step 1-2 s) and answered correctly.
@@ -21,8 +21,30 @@ const ENGINE_CHUNK = 2048;
 const MAX_STEP_TOKENS = 1024;
 const MIN_STEP_TOKENS = 96;
 
+// The budget above is for the reference GPU. Each device scales it (src/lib/hardware: by GPU class,
+// lowered after a GPU loss). A source function, so reactive state can provide it without this
+// module importing it (that would be an import cycle through models.ts).
+let prefillScaleSource: () => number = () => 1;
+
+export function setPrefillScaleSource(source: () => number): void {
+    prefillScaleSource = source;
+}
+
 export function prefillLimit(paramsB: number): number {
-    return LIMIT_SCALE / Math.pow(Math.max(paramsB, 0.1), LIMIT_EXPONENT);
+    return (LIMIT_SCALE * prefillScaleSource()) / Math.pow(Math.max(paramsB, 0.1), LIMIT_EXPONENT);
+}
+
+// Heaviest prefill step of a request adding `newTokens` to `contextTokens` already cached (same
+// measure as the budget). Beyond ENGINE_CHUNK, web-llm's last chunk is the heaviest.
+export function prefillCost(newTokens: number, contextTokens: number): number {
+    const chunk = Math.min(newTokens, ENGINE_CHUNK);
+    return chunk * (contextTokens + newTokens);
+}
+
+// Scale at which a step of `cost` would have been within budget for a model of `paramsB`, with a
+// safety margin: used to lower the device's scale after the GPU was lost on that step.
+export function scaleBelowCost(cost: number, paramsB: number): number {
+    return (0.7 * cost * Math.pow(Math.max(paramsB, 0.1), LIMIT_EXPONENT)) / LIMIT_SCALE;
 }
 
 // Largest prompt that can be prefilled in one request from an empty context.
