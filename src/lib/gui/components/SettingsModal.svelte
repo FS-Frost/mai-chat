@@ -6,6 +6,7 @@
     import type { ConfirmModalState } from "$lib/state/confirmModalState.svelte";
     import type { AnimeMascotState } from "$lib/state/animeMascotState.svelte";
     import { dialog } from "$lib/gui/actions/dialog";
+    import { clearAppData } from "$lib/storage/appData";
     import { t, type TranslationKey } from "$lib/i18n/index.svelte";
     import SettingsAppearanceTab from "./SettingsAppearanceTab.svelte";
     import SettingsModelTab from "./SettingsModelTab.svelte";
@@ -66,24 +67,10 @@
         }
 
         try {
-            localStorage.clear();
-            sessionStorage.clear();
-
-            if (typeof caches !== "undefined") {
-                const keys = await caches.keys();
-                await Promise.all(keys.map((key) => caches.delete(key)));
-            }
-
-            if (typeof indexedDB !== "undefined" && indexedDB.databases) {
-                const dbs = await indexedDB.databases();
-                for (const db of dbs) {
-                    if (db.name) {
-                        indexedDB.deleteDatabase(db.name);
-                    }
-                }
-            }
-
-            window.location.assign(window.location.origin);
+            // Only MAI Chat's data: on GitHub Pages the origin is shared with other sites.
+            await clearAppData();
+            // Back to the app's own start page (on GitHub Pages it lives under /mai-chat/).
+            window.location.assign(new URL(".", document.baseURI).href);
         } catch (error) {
             console.error("Failed to clear data:", error);
             await confirmModal.show(t("settings.clearAllError"), "alert", t("common.error"));
