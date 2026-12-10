@@ -9,18 +9,20 @@
 	default: true;
 	prefersdark: false;
 	color-scheme: light;
-	--color-base-100: #fbfaff;
-	--color-base-200: #f2eefc;
-	--color-base-300: #e7defa;
-	--color-base-content: #1b1030;
+	/* Neutral surfaces (violet only for accents and states). Contrast targets (CLAUDE.md): text
+	   >= 7:1 on every surface, outline text >= 4.5:1, borders >= 3:1 on base-100/200. */
+	--color-base-100: #ffffff;
+	--color-base-200: #eef1f5;
+	--color-base-300: #e0e5ec;
+	--color-base-content: #0f172a;
 	--color-primary: #7c3aed;
 	--color-primary-content: #ffffff;
 	--color-secondary: #0072b1;
 	--color-secondary-content: #ffffff;
 	--color-accent: #5a00c6;
 	--color-accent-content: #ffffff;
-	--color-neutral: #e7defa;
-	--color-neutral-content: #1b1030;
+	--color-neutral: #e0e5ec;
+	--color-neutral-content: #0f172a;
 	--color-info: #0060ac;
 	--color-info-content: #ffffff;
 	--color-success: #16794f;
@@ -42,18 +44,19 @@
 	default: false;
 	prefersdark: true;
 	color-scheme: dark;
-	--color-base-100: #0b1326;
-	--color-base-200: #131b2e;
-	--color-base-300: #171f33;
-	--color-base-content: #dae2fd;
+	/* Navy surfaces with clearer steps between chat, sidebar and bubbles. Same targets as light. */
+	--color-base-100: #0a101d;
+	--color-base-200: #162033;
+	--color-base-300: #25314a;
+	--color-base-content: #e8edf8;
 	--color-primary: #d2bbff;
 	--color-primary-content: #3f008e;
 	--color-secondary: #89ceff;
 	--color-secondary-content: #00344d;
 	--color-accent: #7c3aed;
 	--color-accent-content: #ede0ff;
-	--color-neutral: #2d3449;
-	--color-neutral-content: #dae2fd;
+	--color-neutral: #25314a;
+	--color-neutral-content: #e8edf8;
 	--color-info: #89ceff;
 	--color-info-content: #00344d;
 	--color-success: #34d399;
@@ -95,14 +98,22 @@
 	--column-width: 42rem;
 	--column-margin-top: 4rem;
 	font-family: var(--font-body);
-	/* #5f6070 keeps outline text at WCAG AA (>= 4.5:1) on the light base colors */
-	--color-outline: #5f6070;
-	--color-outline-variant: #c5c5d3;
+	/* outline = secondary text (>= 4.5:1 on every surface); outline-variant = borders (>= 3:1 on
+	   base-100/200). Checked with a palette script; re-check if any base color changes. */
+	--color-outline: #475063;
+	--color-outline-variant: #7c8494;
 }
 
 .dark {
-	--color-outline: #958da1;
-	--color-outline-variant: #4a4455;
+	--color-outline: #a7b1c5;
+	--color-outline-variant: #6a7692;
+}
+
+/* Form fields: daisyUI's default border (base-content at 20%) is below 3:1. */
+.input,
+.textarea,
+.select {
+	border-color: var(--color-outline-variant);
 }
 
 /* Element defaults live in the base layer so Tailwind/daisyUI utilities (text-sm, btn...) win over them. */
@@ -268,8 +279,14 @@
 	transition: border-color 0.3s ease;
 }
 
-.glass-card:hover {
+.glass-card:hover:not(:disabled) {
 	border-color: color-mix(in srgb, var(--color-primary) 30%, transparent);
+}
+
+/* Disabled without opacity: dashed border + recessed surface; text switches to outline (>= 4.5:1). */
+.glass-card:disabled {
+	background: var(--color-base-200);
+	border-style: dashed;
 }
 
 /* Custom Markdown Content Styling inside Chat Bubbles */

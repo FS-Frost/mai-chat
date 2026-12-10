@@ -157,7 +157,7 @@
         onblur={onBlur}
         onkeydown={onKeydown}
         autocomplete="off"
-        class="w-full truncate rounded-field border border-outline-variant/60 bg-base-100 text-base-content text-sm px-3 py-1.5 cursor-pointer transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/30 focus:cursor-text disabled:opacity-50 disabled:cursor-not-allowed placeholder:text-outline"
+        class="w-full truncate rounded-field border border-outline-variant bg-base-100 text-base-content text-sm px-3 py-1.5 cursor-pointer transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/30 focus:cursor-text disabled:bg-base-200 disabled:text-outline disabled:cursor-not-allowed placeholder:text-outline"
     />
 </div>
 
@@ -167,7 +167,7 @@
         id={listId}
         role="listbox"
         style={dropdownStyle}
-        class="fixed z-[1200] max-h-64 overflow-y-auto rounded-field border border-outline-variant/60 bg-base-100 shadow-lg py-1 text-sm"
+        class="fixed z-[1200] max-h-64 overflow-y-auto rounded-field border border-outline-variant bg-base-100 shadow-lg py-1 text-sm"
     >
         {#each filteredOptions as opt, index (opt.value)}
             <li

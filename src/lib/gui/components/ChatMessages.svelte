@@ -112,12 +112,12 @@
                             {#each suggestions as sug}
                                 <button
                                     type="button"
-                                    class="glass-card rounded-2xl text-left transition-all duration-200 p-4 disabled:opacity-50 disabled:cursor-not-allowed"
+                                    class="group glass-card rounded-2xl text-left transition-all duration-200 p-4 disabled:cursor-not-allowed"
                                     disabled={suggestionsDisabled}
                                     onclick={() => usePrompt(t(sug.prompt))}
                                 >
-                                    <span class="block font-semibold text-sm text-base-content truncate">{t(sug.title)}</span>
-                                    <span class="block text-xs text-base-content/75 mt-1 leading-normal line-clamp-2">{t(sug.desc)}</span>
+                                    <span class="block font-semibold text-sm text-base-content group-disabled:text-outline truncate">{t(sug.title)}</span>
+                                    <span class="block text-xs text-base-content/75 group-disabled:text-outline mt-1 leading-normal line-clamp-2">{t(sug.desc)}</span>
                                 </button>
                             {/each}
                         </div>

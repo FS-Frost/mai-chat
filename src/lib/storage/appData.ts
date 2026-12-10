@@ -6,8 +6,9 @@
 
 // localStorage keys: settings, sessions, projects, excluded knowledge files, legacy keys.
 const localStoragePrefix = "maichat.";
-// Cache Storage: downloaded models (web-llm) and the service worker's cache.
-const cachePrefixes = ["webllm/", "pwa-app-cache"];
+// Cache Storage: downloaded models (web-llm), the service worker's offline copy of the app, and the
+// legacy worker's cache.
+const cachePrefixes = ["webllm/", "mai-chat-app-", "pwa-app-cache"];
 // IndexedDB: linked-folder handles, and models when "Cache in IndexedDB" is on (web-llm).
 const indexedDbPrefixes = ["maichat-", "webllm/"];
 // OPFS top-level folders: uploaded knowledge files.

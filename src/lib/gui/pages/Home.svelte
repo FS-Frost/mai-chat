@@ -15,6 +15,9 @@
     import { t } from "$lib/i18n/index.svelte";
     import AnimeMascot from "$lib/gui/components/AnimeMascot.svelte";
     import ConfirmModal from "$lib/gui/components/ConfirmModal.svelte";
+    import Toasts from "$lib/gui/components/Toasts.svelte";
+    import UpdateNotice from "$lib/gui/components/UpdateNotice.svelte";
+    import { registerServiceWorker } from "$lib/update/pwa";
     import Sidebar from "$lib/gui/components/Sidebar.svelte";
     import ChatHeader from "$lib/gui/components/ChatHeader.svelte";
     import ChatMessages from "$lib/gui/components/ChatMessages.svelte";
@@ -108,6 +111,7 @@
     });
 
     onMount(() => {
+        void registerServiceWorker();
         const stopWatchingTheme = settings.watchSystemTheme();
         settings.settings.selectedModel = defaultModel;
         settings.load();
@@ -245,4 +249,7 @@
     />
 
     <ConfirmModal state={confirmModal} />
+
+    <UpdateNotice {engine} />
+    <Toasts />
 </div>

@@ -105,7 +105,7 @@
                         role="radio"
                         aria-checked={active}
                         disabled={tooBig || engine.loadingModel || engine.thinking}
-                        class="flex flex-col items-center gap-0.5 rounded-xl border px-3 py-2 transition-colors disabled:cursor-not-allowed disabled:opacity-50 {active ? 'border-primary bg-primary/15' : 'border-outline-variant/60 hover:bg-base-300/40'}"
+                        class="flex flex-col items-center gap-0.5 rounded-xl border px-3 py-2 transition-colors disabled:cursor-not-allowed disabled:border-dashed disabled:text-outline {active ? 'border-primary bg-primary/15' : 'border-outline-variant hover:bg-base-300/40'}"
                         onclick={() => { settings.settings.contextWindow = option; engine.handleSelectedModelUpdated(); }}
                     >
                         <span class="text-sm font-semibold text-base-content">{t("context.option", { k: option / 1024 })}</span>

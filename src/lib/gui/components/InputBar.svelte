@@ -166,7 +166,7 @@
                     {#each quickActions as action (action.label)}
                         <button
                             type="button"
-                            class="btn btn-xs rounded-full btn-ghost border border-outline-variant/60 gap-1.5"
+                            class="btn btn-xs rounded-full btn-ghost border border-outline-variant gap-1.5"
                             onclick={() => runQuickAction(action.prompt)}
                         >
                             <i class="fa-solid {action.icon}" aria-hidden="true"></i> {t(action.label)}
@@ -225,7 +225,7 @@
             {#if mentionQuery !== null}
                 <div
                     id="mention-list"
-                    class="absolute bottom-full left-0 right-0 mb-2 rounded-xl border border-outline-variant/60 bg-base-100 shadow-lg overflow-hidden z-20"
+                    class="absolute bottom-full left-0 right-0 mb-2 rounded-xl border border-outline-variant bg-base-100 shadow-lg overflow-hidden z-20"
                 >
                     <p class="px-3 pt-2 pb-1 text-xs font-semibold uppercase tracking-wider text-outline">{t("mention.title")}</p>
                     {#if mentionResults.length === 0}

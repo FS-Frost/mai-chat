@@ -154,7 +154,7 @@
                             role="radio"
                             aria-checked={selected}
                             disabled={disabled}
-                            class="w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 {selected ? 'bg-primary/15' : 'hover:bg-base-300/40'}"
+                            class="w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:bg-base-200 {selected ? 'bg-primary/15' : 'hover:bg-base-300/40'}"
                             onclick={() => select(entry)}
                         >
                             <span
