@@ -32,7 +32,7 @@
 </script>
 
 <header
-    class="flex items-center justify-between gap-2 px-3 md:px-4 py-2.5 border-b border-outline-variant/30 glass z-10 shrink-0"
+    class="flex items-center justify-between gap-2 px-3 md:px-4 py-2.5 border-b border-outline-variant/30 surface-blur z-10 shrink-0"
     style="padding-top: max(0.625rem, env(safe-area-inset-top));"
 >
     <div class="flex items-center gap-2 min-w-0">

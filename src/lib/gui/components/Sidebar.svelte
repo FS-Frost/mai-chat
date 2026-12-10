@@ -204,7 +204,7 @@
 
 <aside
     id="app-sidebar"
-    class="fixed inset-y-0 left-0 z-40 w-72 max-w-[85vw] flex flex-col bg-base-200 md:glass border-r border-outline-variant/30 transform transition-transform duration-250 ease-in-out md:static md:translate-x-0 {open ? 'translate-x-0' : '-translate-x-full md:hidden'}"
+    class="fixed inset-y-0 left-0 z-40 w-72 max-w-[85vw] flex flex-col bg-base-200 border-r border-outline-variant/30 transform transition-transform duration-250 ease-in-out md:static md:translate-x-0 {open ? 'translate-x-0' : '-translate-x-full md:hidden'}"
     style="padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom);"
     aria-label={t("sidebar.history")}
 >

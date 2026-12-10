@@ -254,7 +254,9 @@
 	display: none;
 }
 
-.glass {
+/* Translucent blurred surface (header, input bar). Not named "glass": that's a daisyUI utility
+   (diagonal gradient + inset ring) and both would apply. */
+.surface-blur {
 	background: color-mix(in srgb, var(--color-base-100) 70%, transparent);
 	-webkit-backdrop-filter: blur(12px);
 	backdrop-filter: blur(12px);

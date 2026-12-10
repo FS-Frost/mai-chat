@@ -143,7 +143,7 @@
 </script>
 
 <footer
-    class="border-t border-outline-variant/30 glass px-3 md:px-4 pt-3 shrink-0"
+    class="border-t border-outline-variant/30 surface-blur px-3 md:px-4 pt-3 shrink-0"
     style="padding-bottom: max(0.75rem, env(safe-area-inset-bottom));"
 >
     <div class="max-w-3xl mx-auto">

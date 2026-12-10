@@ -47,6 +47,7 @@ Chat con LLMs que corren 100% en el navegador (WebGPU) con `@mlc-ai/web-llm`. Sv
 - Botones de solo ícono: siempre `aria-label` (además de `title`); íconos decorativos con `aria-hidden="true"`.
 - Modales: usar la acción `dialog` (`src/lib/gui/actions/dialog.ts`): foco atrapado, Escape cierra, foco vuelve al disparador.
 - Acciones que hoy aparecen con hover: clase `hover-reveal` (visibles atenuadas en pantallas táctiles).
+- Clases CSS propias nunca con nombres de componentes/utilidades de daisyUI (`glass`, `card`, `btn`, `badge`, `menu`…): daisyUI las aplica igual y mezcla estilos (pasó con `glass`: gradiente en la barra lateral). El fondo traslúcido propio se llama `surface-blur`.
 - No reactivar los temas built-in de daisyUI (`themes: false` en `styles.css`): su `light` pisa al tema propio.
 - Estilos de elementos (`h1`, `a`, `button`...) van en `@layer base`; fuera de una capa le ganan a las utilidades de Tailwind.
 - El script inline de `src/app.html` aplica tema e idioma antes del primer pintado; mantenerlo en sincronía con `SettingsState.applyTheme` y `applyLanguagePreference`.
